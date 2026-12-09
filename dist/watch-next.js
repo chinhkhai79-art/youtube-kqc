@@ -1,4 +1,4 @@
-import { getChannelUploads, getUploadsPlaylists, getYouTubeVideos, listKeys } from "./youtube.js";
+import { getChannelUploads, getUploadsPlaylists, getYouTubeVideos, hasYoutubeAccess } from "./youtube.js";
 
 const stopWords = new Set("cach cua cho cung bang nhung mot cac va tren trong voi khi nay noi dung video clip tap phan full official the and from with this that your you".split(" "));
 const recentUploadAge = 7 * 24 * 60 * 60 * 1000;
@@ -142,7 +142,7 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
     const visibleData = tab === "channel" ? channel : tab === "all" ? all : related;
     const loading = !carried && (visibleData.loading || (tab === "personal" && current.followedLoading));
     const error = !carried && visibleData.error;
-    const hasKeys = listKeys().length > 0;
+    const hasKeys = hasYoutubeAccess();
     const empty = carried ? "Đã đến cuối danh sách xem tiếp." : tab === "channel" ? "Chưa tìm thấy video công khai khác của kênh." :
       tab === "personal" ? "Chưa có thêm video theo lịch sử và danh sách đã lưu." :
       tab === "all" ? "Chưa tìm thấy video cùng chủ đề từ kênh khác." : "Chưa tìm thấy video cùng chủ đề.";
@@ -212,7 +212,7 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
   }
 
   async function loadFollowed(watch) {
-    if (watch.followedLoading || watch.queue?.tab === "personal" || !listKeys().length) return;
+    if (watch.followedLoading || watch.queue?.tab === "personal" || !hasYoutubeAccess()) return;
     const library = getLibrary();
     const ids = Object.keys(library.followed).filter(id => library.followed[id] &&
       /^UC[\w-]{22}$/.test(id) && !(followedUploads.get(id)?.expires > Date.now()));
@@ -258,7 +258,7 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
   function select(tab) {
     if (!current) return;
     current.tab = tab;
-    if (current.queue?.tab !== tab && listKeys().length) {
+    if (current.queue?.tab !== tab && hasYoutubeAccess()) {
       if (tab === "channel") loadChannel(current);
       else if (tab === "all" || tab === "related") loadSuggestions(current, tab === "all");
       else if (tab === "personal") {

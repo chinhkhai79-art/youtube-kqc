@@ -1,6 +1,6 @@
 import { films } from "./catalog.js";
 import { setupIdentity } from "./identity.js";
-import { getChannelAvatar, getChannelUploads, getYouTubeChannel, getYouTubeTopicVideos, getYouTubeVideos, listKeys, searchYouTubeMatches } from "./youtube.js";
+import { getChannelAvatar, getChannelUploads, getYouTubeChannel, getYouTubeTopicVideos, getYouTubeVideos, hasYoutubeAccess, searchYouTubeMatches } from "./youtube.js";
 import { setupYoutubeSettings } from "./youtube-settings.js";
 import { setupPlayback } from "./playback.js";
 import { rankChannelMatches, rememberSearch, setupSearchSuggestions } from "./search-suggestions.js";
@@ -301,7 +301,7 @@ function render() {
   const more = byId("youtube-more");
   more.hidden = !youtubeView || (!youtube.next && !youtube.remaining.length);
   more.disabled = Boolean(youtube.request);
-  const keysMissing = youtubeView && !listKeys().length;
+  const keysMissing = youtubeView && !hasYoutubeAccess();
   byId("empty").hidden = Boolean(feature || displayed.length) || (youtubeView && Boolean(youtube.request));
   byId("open-api-settings").hidden = !keysMissing;
   if (!displayed.length && youtubeView) {
@@ -334,7 +334,7 @@ function setView(next) {
 }
 
 function ensureFeed() {
-  if (!["home", "shorts"].includes(view) || !listKeys().length) return;
+  if (!["home", "shorts"].includes(view) || !hasYoutubeAccess()) return;
   if (youtube.mode !== view || !youtube.attempted || (youtube.day !== null && youtube.day !== feedDay())) searchYouTube("");
 }
 
@@ -379,7 +379,7 @@ async function populateSearchChannel(query, request) {
 }
 
 async function searchYouTube(query, more = false, live = false, showChannel = false, topic = null) {
-  if (!listKeys().length) {
+  if (!hasYoutubeAccess()) {
     youtube.message = "Cần YouTube Data API key. Thêm danh sách trong Cài đặt.";
     render();
     return;

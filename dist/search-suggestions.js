@@ -1,5 +1,5 @@
 import { readStored } from "./storage.js";
-import { searchYouTubeMatches, listKeys } from "./youtube.js";
+import { searchYouTubeMatches, hasYoutubeAccess } from "./youtube.js";
 
 const recentKey = "khaiyoutube.recent-searches";
 const emptyMatches = { channels: [], videos: [] };
@@ -167,7 +167,7 @@ export function setupSearchSuggestions(input, form, list, { getVideos, normalize
     const cached = cache.get(key);
     const fresh = cached && cached.expires > Date.now();
     render(value, fresh ? cached.matches : emptyMatches);
-    if (fresh || value.length < 2 || event?.isComposing || !listKeys().length || Date.now() < retryAfter) return;
+    if (fresh || value.length < 2 || event?.isComposing || !hasYoutubeAccess() || Date.now() < retryAfter) return;
 
     timer = setTimeout(async () => {
       if (document.activeElement !== input) return;

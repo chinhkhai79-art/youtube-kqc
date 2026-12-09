@@ -1,4 +1,4 @@
-import { checkYoutubeKey, forgetKeyHistory, getDailyUsage, getKeyConfiguration, keyStatus, parseYouTubeKeys, saveKeys } from "./youtube.js";
+import { getApiMode, setApiMode, checkYoutubeKey, forgetKeyHistory, getDailyUsage, getKeyConfiguration, keyStatus, parseYouTubeKeys, saveKeys } from "./youtube.js";
 
 const dateFormat = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" });
 const byId = id => document.getElementById(id);
@@ -31,6 +31,9 @@ export function setupYoutubeSettings(onChange) {
   let showKeys = false;
   let confirmClear = false;
   health.open = false;
+  const mode = byId("youtube-api-mode");
+  mode.value = getApiMode();
+  mode.addEventListener("change", () => { setApiMode(mode.value); onChange(); refresh(); });
 
   function notice(message) {
     const status = byId("youtube-key-status");
@@ -64,7 +67,7 @@ export function setupYoutubeSettings(onChange) {
     const last = Math.max(checked.videos?.at || 0, checked.search?.at || 0);
     if (last) information.append(element("small", dateFormat.format(last), "key-time"));
     row.append(information);
-    if (position === config.next) row.append(element("span", "Lượt kế tiếp", "key-badge tone-neutral"));
+    if (position === config.next) row.append(element("span", "Key ưu tiên", "key-badge tone-neutral"));
     return row;
   }
 

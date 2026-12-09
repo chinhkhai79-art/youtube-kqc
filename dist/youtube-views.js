@@ -1,4 +1,4 @@
-import { getChannelUploads, getYouTubeChannel, getYouTubeComments, getYouTubeLiveChat, getYouTubeReplies, getYouTubeVideoDetails, listKeys } from "./youtube.js";
+import { getChannelUploads, getYouTubeChannel, getYouTubeComments, getYouTubeLiveChat, getYouTubeReplies, getYouTubeVideoDetails, hasYoutubeAccess } from "./youtube.js";
 
 const byId = id => document.getElementById(id);
 const number = new Intl.NumberFormat("vi-VN");
@@ -190,7 +190,7 @@ export function setupWatchData(updateVideo, updateChannel, openChannel) {
 
   async function loadComments(append = false) {
     const current = session;
-    if (!current || !listKeys().length) return;
+    if (!current || !hasYoutubeAccess()) return;
     commentRequest?.abort();
     const request = new AbortController();
     commentRequest = request;
@@ -243,7 +243,7 @@ export function setupWatchData(updateVideo, updateChannel, openChannel) {
       updateDiscussion(video);
       setChatExpanded(true);
       byId("comments-title").textContent = "Bình luận";
-      if (!listKeys().length) {
+      if (!hasYoutubeAccess()) {
         order.disabled = true;
         status("comments-status", "Thêm YouTube Data API key trong Cài đặt để tải bình luận công khai.");
         status("live-chat-status", "Thêm YouTube Data API key trong Cài đặt để xem tin nhắn tại đây.");
@@ -389,7 +389,7 @@ export function setupChannelPage(makeCard, goBack, isFollowed, toggleFollow) {
       cards.replaceChildren();
       more.hidden = true;
       const settings = byId("channel-settings");
-      settings.hidden = Boolean(listKeys().length);
+      settings.hidden = Boolean(hasYoutubeAccess());
       if (!settings.hidden) {
         status("channel-status", "Thêm YouTube Data API key để tải thông tin kênh.");
         return;

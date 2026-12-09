@@ -270,6 +270,7 @@
             <button type="button" data-key-panel="guide" aria-pressed="false">Hướng dẫn lấy key</button>
           </nav>
           <section id="api-panel-config" aria-label="Cấu hình key">
+            <div class="dialog-note"><label for="youtube-api-mode"><strong>Nguồn API</strong></label> <select id="youtube-api-mode"><option value="server">Máy chủ Vercel (mặc định)</option><option value="personal">Key cá nhân</option></select><p>Chế độ máy chủ không cần nhập key. Key cá nhân chỉ lưu trên thiết bị.</p></div>
             <div class="quota-summary" aria-label="Quota đã dùng hôm nay">
               <div><strong>Quota đã dùng hôm nay</strong><p>Tính trong ứng dụng này, theo ngày Thái Bình Dương.</p></div>
               <div><strong id="quota-search">0</strong><span>Lượt tìm kiếm</span></div>
@@ -281,7 +282,7 @@
                 <button type="button" class="button subtle" id="youtube-key-visibility" aria-controls="youtube-keys" aria-pressed="false">Hiện key</button>
               </div>
               <textarea id="youtube-keys" class="mask-keys" rows="5" maxlength="8192" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Dán danh sách API key"></textarea>
-              <p class="dialog-note">Danh sách hợp lệ được lưu ngay khi dán. Key thuộc cùng dự án Google Cloud sẽ quay theo thứ tự đã nhập.</p>
+              <p class="dialog-note">Danh sách hợp lệ được lưu ngay khi dán. Key cá nhân chuyển tuần tự khi lỗi thông tin xác thực. Hạn mức chung của dự án không tăng khi đổi key.</p>
               <p id="youtube-key-status" class="form-status" role="status" hidden></p>
               <div class="dialog-actions api-actions">
                 <button type="submit" class="button primary">Lưu Key</button>
@@ -421,7 +422,7 @@
     <div class="dialog-header"><h2 id="help-title" data-about-label>Thông tin</h2><button class="icon-button" data-close aria-label="Đóng"><span data-icon="close"></span></button></div>
     <p>Video YouTube phát bằng trình nhúng chính thức và có thể hiển thị quảng cáo do YouTube phân phối.</p>
     <h3>Quyền riêng tư</h3>
-    <p>Video đã lưu, lịch sử, đánh giá, kênh theo dõi và API key nằm trong bộ nhớ của trình duyệt hoặc ứng dụng. Khi tải dữ liệu YouTube, ứng dụng gửi API key và thông tin truy vấn tới Google. Google xử lý đăng nhập, còn YouTube xử lý phát nội dung nhúng. <a href="https://policies.google.com/privacy">Chính sách bảo mật Google</a> và <a href="https://www.youtube.com/t/terms">Điều khoản YouTube</a>.</p>
+    <p>Video đã lưu, lịch sử, đánh giá, kênh theo dõi và API key nằm trong bộ nhớ của trình duyệt hoặc ứng dụng. Khi dùng máy chủ, truy vấn được gửi tới Vercel và key được giữ tại máy chủ. Khi dùng key cá nhân, ứng dụng gửi key và truy vấn tới Google. Google xử lý đăng nhập, còn YouTube xử lý phát nội dung nhúng. <a href="https://policies.google.com/privacy">Chính sách bảo mật Google</a> và <a href="https://www.youtube.com/t/terms">Điều khoản YouTube</a>.</p>
   </dialog>
 </body>
 </html>

@@ -8,6 +8,13 @@ const keyPattern = /^[A-Za-z0-9_-]{20,128}$/;
 const videoIdPattern = /^[A-Za-z0-9_-]{11}$/;
 const entities = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">" };
 
+const modeStore = "khaiyoutube.api-mode";
+export function apiMode() { try { return localStorage.getItem(modeStore) === "personal" ? "personal" : "server"; } catch { return "server"; } }
+let sessionMode;
+export function getApiMode() { return sessionMode || apiMode(); }
+export function setApiMode(mode) { sessionMode = mode === "personal" ? "personal" : "server"; try { localStorage.setItem(modeStore, sessionMode); } catch {} }
+export function hasYoutubeAccess() { return getApiMode() === "server" || listKeys().length > 0; }
+const backendOrigin = ["app.khaiyoutube.android", "app.khaiyoutube.ios"].includes(location.hostname) || location.protocol === "file:" ? "https://kqc-youtube.vercel.app" : location.origin;
 export function listKeys() {
   return state().keys;
 }
@@ -202,15 +209,30 @@ export async function checkYoutubeKey(key, signal) {
   await requestYoutube("search", { part: "id", type: "video", maxResults: "1", q: "YouTube", regionCode: "VN" }, key, signal);
 }
 
+const backendMessages = { quota: "Hạn mức dự án YouTube đã hết. Hãy thử lại sau khi quota được cấp lại.", rate: "Tạm giới hạn tốc độ. Hãy thử lại sau.", "no-key": "Không còn key máy chủ khả dụng. Vui lòng thử lại sau.", unconfigured: "Máy chủ chưa được cấu hình API key. Có thể dùng key cá nhân trong Cài đặt.", network: "Không kết nối được YouTube. Hãy thử lại.", "comments-disabled": "Chủ video đã tắt bình luận.", "chat-ended": "Buổi trò chuyện đã kết thúc.", "chat-unavailable": "Trò chuyện trực tiếp không khả dụng.", unavailable: "Nội dung này hiện không khả dụng." };
 async function requestWithNextKey(endpoint, params, signal) {
-  const { key, number } = await lockKeys(takeKey, signal);
-  const { code, data } = await requestYoutube(endpoint, params, key, signal);
-  if (code === "ok") return data;
-  const message = code === "comments-disabled" ? "Chủ video đã tắt bình luận." :
-    code === "chat-ended" ? "Buổi trò chuyện đã kết thúc." :
-    code === "chat-unavailable" ? "Trò chuyện trực tiếp không công khai hoặc đã được tắt." :
-    code === "unavailable" ? "Nội dung này hiện không khả dụng." : `Key ${number} · ${keyStatus[code].label}. Xem chi tiết trong Cài đặt.`;
-  throw Object.assign(new Error(message), { code });
+  if (getApiMode() === "server") {
+    const url = new URL("/api/youtube", backendOrigin);
+    url.search = new URLSearchParams({endpoint, ...params});
+    const response = await fetch(url, {signal});
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && Array.isArray(data.items)) return data;
+    const code = data.code || "network";
+    throw Object.assign(new Error(backendMessages[code] || "Máy chủ API chưa phản hồi hợp lệ."), {code});
+  }
+  const config = state();
+  if (!config.keys.length) throw new Error("Thêm API key cá nhân trong Cài đặt.");
+  for (let offset = 0; offset < config.keys.length; offset++) {
+    const index = (config.next + offset) % config.keys.length;
+    const key = config.keys[index];
+    const {code,data} = await requestYoutube(endpoint,params,key,signal);
+    if (code === "ok") {
+      await lockKeys(() => { const current = state(); const i = current.keys.indexOf(key); if (i >= 0) storeState({...current,next:i}); },signal);
+      return data;
+    }
+    if (!["invalid","disabled","restricted"].includes(code)) throw Object.assign(new Error(backendMessages[code] || keyStatus[code]?.label || "Lỗi YouTube API"), {code});
+  }
+  throw Object.assign(new Error("Không còn key cá nhân khả dụng."), {code:"no-key"});
 }
 
 export async function getYouTubeVideos(query, pageToken, signal, options = {}) {
@@ -338,7 +360,7 @@ async function loadAvatars() {
 export function getChannelAvatar(channelId) {
   const cached = avatarCache.get(channelId);
   if (cached && cached.expires > Date.now()) return cached.result;
-  if (!channelId || !listKeys().length) return Promise.resolve("");
+  if (!channelId || !hasYoutubeAccess()) return Promise.resolve("");
   const result = new Promise(resolve => pendingAvatars.set(channelId, resolve));
   if (pendingAvatars.size === 1) queueMicrotask(loadAvatars);
   avatarCache.set(channelId, { result, expires: Date.now() + 1800000 });

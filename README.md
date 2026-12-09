@@ -29,7 +29,7 @@ Gói Hobby dành cho dự án cá nhân phi thương mại theo [điều kiện 
 
 1. Bật **YouTube Data API v3** trong Google Cloud. Tạo API key chỉ cấp quyền cho API này. Với key dùng trên web, có thể giới hạn theo địa chỉ website Vercel trong phần **Website restrictions**.
 2. Trong web hoặc APK, vào **Cài đặt → YouTube Data API**. Dán mỗi key trên một dòng để tự lưu danh sách hợp lệ. Chọn **Kiểm tra key YouTube** để xem trạng thái đọc và tìm kiếm theo từng key.
-3. Tìm theo từ khóa, mở danh sách phổ biến hoặc tải trang kết quả tiếp theo. Mỗi lượt gọi dùng một key theo thứ tự đã nhập rồi quay lại key đầu tiên. Ô nhập bỏ dòng trống và key trùng.
+3. Tìm theo từ khóa, mở danh sách phổ biến hoặc tải trang kết quả tiếp theo. Mặc định dùng backend Vercel; chế độ cá nhân giữ key đang hoạt động và chuyển tuần tự khi lỗi xác thực. Ô nhập bỏ dòng trống và key trùng.
 
 Chỉ nhập key thuộc cùng dự án Google Cloud. Nếu Google từ chối hoặc báo hết quota, ứng dụng hiển thị lỗi. Bạn có thể kiểm tra hạn mức hoặc xin tăng quota trong Google Cloud. Dùng **Nạp từ tệp** để điền danh sách từ tệp TXT, mỗi dòng một key, rồi chọn **Lưu Key**. API key nằm trên thiết bị và được gửi tới Google để truy vấn dữ liệu. Đăng nhập Google được cấu hình riêng bằng OAuth Client ID. [Tài liệu YouTube Data API](https://developers.google.com/youtube/data/getting-started) · [Hạn mức và kiểm tra tuân thủ](https://developers.google.com/youtube/data/guides/quota_and_compliance_audits)
 
