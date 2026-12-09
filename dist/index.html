@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171411">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="description" content="Khám phá phim mở, xem video và sắp xếp thư viện cá nhân.">
+  <title>Khai-Youtube</title>
+  <link rel="icon" href="media/app-icon.png">
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="top-start">
+      <button type="button" class="icon-button menu-button" id="menu-button" aria-label="Thu gọn thanh điều hướng" aria-controls="navigation" aria-expanded="true"><span data-icon="menu"></span></button>
+      <button type="button" class="brand" data-view="home" aria-label="Khai-Youtube, trang chủ">
+        <img src="media/app-icon.png" width="36" height="36" alt="">
+        <span>Khai<span class="brand-accent">-Youtube</span></span>
+      </button>
+    </div>
+    <form class="search" id="search-form" role="search">
+      <input id="search" type="search" role="combobox" placeholder="Tìm video hoặc dán liên kết" aria-label="Tìm video hoặc dán liên kết" aria-autocomplete="list" aria-controls="search-suggestions" aria-expanded="false" autocomplete="off">
+      <kbd id="search-key">/</kbd>
+      <button class="search-icon" type="submit" aria-label="Tìm kiếm"><span data-icon="search"></span></button>
+      <div class="search-suggestions" hidden>
+        <div id="search-suggestions" role="listbox" aria-label="Gợi ý tìm kiếm"></div>
+        <div class="suggestion-actions" role="group" aria-label="Xóa tìm kiếm gần đây"></div>
+      </div>
+    </form>
+    <div class="top-actions">
+      <button type="button" class="button subtle theme-button" id="theme-button" aria-label="Bật giao diện sáng" title="Bật giao diện sáng">
+        <span data-icon="sun"></span><span data-icon="moon" hidden></span><span id="theme-label">Sáng</span>
+      </button>
+      <button type="button" class="button account-button" id="account-button"><span data-icon="user"></span><span id="account-label">Đăng nhập</span></button>
+    </div>
+  </header>
+
+  <div class="shell" id="shell">
+    <aside class="rail" id="navigation">
+      <nav aria-label="Điều hướng chính">
+        <button class="nav-item" data-view="home" aria-current="page"><span data-icon="home"></span><span>Trang chủ</span></button>
+        <button class="nav-item" data-view="shorts"><span data-icon="video"></span><span>Video ngắn</span></button>
+        <span class="nav-section" aria-hidden="true">Thư viện</span>
+        <button class="nav-item" data-view="saved"><span data-icon="bookmark"></span><span>Đã lưu</span></button>
+        <button class="nav-item" data-view="history"><span data-icon="history"></span><span>Lịch sử</span></button>
+        <button class="nav-item nav-settings" data-view="settings"><span data-icon="settings"></span><span>Cài đặt</span></button>
+      </nav>
+      <button type="button" class="nav-item rail-help" id="help-button" data-help><span data-icon="info"></span><span data-about-label>Thông tin</span></button>
+    </aside>
+
+    <main id="main">
+      <div id="feed-view">
+      <section id="youtube-tools" class="youtube-tools" aria-label="Tìm video YouTube" hidden>
+        <div class="filters" id="youtube-topics" aria-label="Chủ đề YouTube">
+          <button type="button" class="filter" data-topic="">Tất cả</button>
+          <button type="button" class="filter" data-topic="" data-live>Trực tiếp</button>
+          <button type="button" class="filter" data-topic="Âm nhạc" data-category="10">Âm nhạc</button>
+          <button type="button" class="filter" data-topic="Podcast">Podcast</button>
+          <button type="button" class="filter" data-topic="Trò chơi" data-category="20">Trò chơi</button>
+          <button type="button" class="filter" data-topic="Du lịch">Du lịch</button>
+          <button type="button" class="filter" data-topic="Nấu ăn">Nấu ăn</button>
+          <button type="button" class="filter" data-topic="Công nghệ">Công nghệ</button>
+          <button type="button" class="filter" data-topic="Bóng đá">Bóng đá</button>
+          <button type="button" class="filter" data-topic="Thú cưng">Thú cưng</button>
+        </div>
+        <p id="youtube-status" class="form-status" role="status" hidden></p>
+      </section>
+
+      <section id="library" aria-labelledby="section-title">
+        <div class="section-heading">
+          <div><h1 id="section-title" tabindex="-1">Trang chủ</h1><p id="section-detail"></p></div>
+          <span id="results-count" role="status"></span>
+        </div>
+        <section id="search-channel" class="search-channel" aria-label="Kênh phù hợp" hidden>
+          <div id="search-channel-summary"></div>
+          <div id="search-channel-uploads" class="search-channel-uploads" hidden>
+            <h2 id="search-channel-latest"></h2>
+            <div id="search-channel-cards" class="cards"></div>
+          </div>
+        </section>
+        <div class="cards" id="cards"></div>
+        <section id="short-shelf" class="short-shelf" aria-labelledby="short-shelf-title" hidden>
+          <header><h2 id="short-shelf-title">Video ngắn</h2><button type="button" class="button subtle" data-view="shorts">Xem thêm</button></header>
+          <div id="short-cards" class="short-cards"></div>
+        </section>
+        <div class="cards" id="remaining-cards" hidden></div>
+        <div class="empty" id="empty" hidden>
+          <span class="empty-icon" data-icon="film"></span>
+          <h2 id="empty-title"></h2>
+          <p id="empty-message"></p>
+          <button type="button" class="button primary" id="open-api-settings" hidden><span data-icon="settings"></span><span>Mở Cài đặt</span></button>
+        </div>
+        <p class="query-status" id="query-status" role="status" hidden></p>
+        <button type="button" class="button subtle" id="youtube-more" hidden>Tải thêm video</button>
+      </section>
+      </div>
+
+      <section id="watch-view" aria-labelledby="player-title" hidden>
+        <div class="watch-header">
+          <button type="button" class="button back-button" id="watch-back" aria-label="Quay lại danh sách"><span data-icon="back"></span><span>Quay lại</span></button>
+          <button type="button" class="button back-button" id="watch-copy-link" aria-label="Sao chép liên kết video" title="Sao chép liên kết video" hidden><span data-icon="copy"></span></button>
+          <span class="source-tag" id="player-source" hidden></span>
+          <span id="watch-copy-status" class="watch-copy-status" role="status" hidden></span>
+        </div>
+        <div class="watch-layout">
+          <article class="watch-main">
+            <div class="player-shell" id="player-shell">
+              <div class="player-frame" id="player-frame"></div>
+              <div class="player-dock">
+                <div class="player-controls" role="group" aria-label="Điều khiển phát video">
+                  <div class="player-transport">
+                    <button type="button" class="icon-button player-control" id="player-toggle" aria-label="Phát video" title="Phát video"><span data-icon="play"></span><span data-icon="pause" hidden></span></button>
+                    <button type="button" class="icon-button player-control" id="player-rewind" aria-label="Tua lùi 10 giây" title="Tua lùi 10 giây"><span data-icon="rewind10"></span></button>
+                    <button type="button" class="icon-button player-control" id="player-forward" aria-label="Tua tới 10 giây" title="Tua tới 10 giây"><span data-icon="forward10"></span></button>
+                  </div>
+                  <div class="player-progress">
+                    <span id="player-timeline" aria-label="Đã phát">0:00</span>
+                    <input id="player-seek" type="range" min="0" max="1" value="0" step="0.1" aria-label="Tua đến thời điểm" disabled>
+                    <span id="player-duration" aria-label="Thời lượng">0:00</span>
+                  </div>
+                  <div class="player-audio">
+                    <button type="button" class="icon-button player-control" id="player-mute" aria-label="Tắt âm thanh" title="Tắt âm thanh"><span data-icon="volume"></span><span data-icon="muted" hidden></span></button>
+                    <input id="player-volume" type="range" min="0" max="100" value="100" step="1" aria-label="Âm lượng" disabled>
+                  </div>
+                  <div class="player-options">
+                    <button type="button" class="icon-button player-control" id="player-settings-toggle" aria-label="Cài đặt phát" title="Cài đặt phát" aria-expanded="false" aria-controls="player-settings"><span data-icon="gear"></span></button>
+                    <button type="button" class="icon-button player-control" id="player-fullscreen" aria-label="Toàn màn hình" title="Toàn màn hình"><span data-icon="fullscreen"></span><span data-icon="exitFullscreen" hidden></span></button>
+                  </div>
+                </div>
+                <div class="player-settings" id="player-settings" role="group" aria-label="Cài đặt phát" hidden>
+                  <div class="player-setting">
+                    <span class="player-setting-title"><span data-icon="video"></span>Chất lượng</span>
+                    <strong id="player-quality"></strong>
+                    <p id="player-quality-note" hidden></p>
+                  </div>
+                  <div class="player-setting">
+                    <label class="player-setting-title" for="player-speed"><span data-icon="speed"></span>Tốc độ</label>
+                    <select id="player-speed">
+                      <option value="1" selected>1×</option>
+                    </select>
+                  </div>
+                  <button type="button" class="player-autoplay autoplay-switch" data-autoplay-next role="switch" aria-checked="false">
+                    <span>Tự động phát video kế tiếp</span><span class="switch-track" aria-hidden="true"></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <p id="player-status" class="form-status" role="status" hidden></p>
+            <h1 id="player-title" tabindex="-1"></h1>
+            <div class="watch-meta">
+              <div class="watch-channel-actions">
+                <button type="button" id="player-author" class="watch-author"></button>
+                <button type="button" class="button subtle" id="player-follow" aria-pressed="false" title="Theo dõi kênh trong Khai-Youtube" hidden>Theo dõi</button>
+              </div>
+              <div class="watch-actions">
+                <button type="button" class="button subtle" id="player-background" hidden>Phát nền</button>
+                <button type="button" class="button subtle" id="player-stop-background" hidden>Dừng phát nền</button>
+                <div class="watch-reactions" id="watch-reactions" role="group" aria-label="Đánh dấu đánh giá trong Khai-Youtube" hidden>
+                  <button type="button" class="button subtle" id="player-like" aria-pressed="false" title="Thích trong Khai-Youtube"><span data-icon="like"></span><span>Thích</span></button>
+                  <button type="button" class="button subtle" id="player-dislike" aria-pressed="false" title="Không thích trong Khai-Youtube"><span data-icon="dislike"></span><span>Không thích</span></button>
+                </div>
+                <span class="watch-likes" id="player-likes" hidden></span>
+                <button type="button" class="button subtle" id="player-share" hidden><span data-icon="share"></span><span>Chia sẻ</span></button>
+                <button type="button" class="button subtle" id="player-save" aria-pressed="false"><span data-icon="bookmark"></span><span>Lưu video</span></button>
+              </div>
+            </div>
+            <div class="watch-info-grid">
+              <section class="player-details" id="player-details" aria-labelledby="player-details-title">
+                <h2 id="player-details-title">Mô tả video</h2>
+                <p id="player-description"></p>
+                <button type="button" class="text-button description-toggle" id="description-toggle" aria-controls="player-description" aria-expanded="false" hidden>Xem thêm</button>
+                <p id="player-notice" class="dialog-note" hidden>Video phát bằng trình nhúng chính thức của YouTube. Một số video bị giới hạn nhúng hoặc có quảng cáo.</p>
+                <p id="player-credit"></p>
+              </section>
+              <section class="player-details watch-discussion" id="watch-discussion" aria-labelledby="watch-discussion-title" hidden>
+                <h2 id="watch-discussion-title">Thảo luận</h2>
+                <p id="watch-discussion-description">Xem bình luận và phản hồi công khai của video này.</p>
+                <button type="button" class="button subtle" id="jump-to-comments">Xem bình luận</button>
+                <button type="button" class="button subtle" id="jump-to-live-chat" hidden>Mở trò chuyện</button>
+              </section>
+            </div>
+            <p id="watch-details-status" class="form-status" role="status" hidden></p>
+            <section id="watch-comments" class="watch-comments" aria-labelledby="comments-title" hidden>
+              <header>
+                <h2 id="comments-title" tabindex="-1">Bình luận</h2>
+                <label><span class="sr-only">Sắp xếp bình luận</span>
+                  <select id="comment-order"><option value="relevance">Nổi bật</option><option value="time">Mới nhất</option></select>
+                </label>
+              </header>
+              <p id="comments-status" class="query-status" role="status" hidden></p>
+              <div id="comment-list" class="comments-list"></div>
+              <button type="button" class="button subtle" id="comment-more" hidden>Tải thêm bình luận</button>
+            </section>
+          </article>
+          <aside class="watch-side">
+          <section class="live-chat" id="live-chat" aria-labelledby="live-chat-title" hidden>
+            <div class="live-chat-heading">
+              <h2 id="live-chat-title" tabindex="-1">Trò chuyện trực tiếp</h2>
+              <button type="button" class="button subtle" id="live-chat-toggle" aria-expanded="true" aria-controls="live-chat-body">Thu gọn</button>
+            </div>
+            <div id="live-chat-body">
+              <p id="live-chat-status" class="query-status" role="status" hidden></p>
+              <div id="live-chat-messages" class="live-chat-messages" tabindex="0" aria-label="Tin nhắn trực tiếp" hidden></div>
+              <a class="live-chat-source" id="live-chat-source" target="_blank" rel="noopener noreferrer">Trò chuyện trên YouTube <span data-icon="external"></span></a>
+            </div>
+          </section>
+          <section class="watch-next" id="watch-next" aria-labelledby="next-title">
+            <div class="watch-next-heading">
+              <h2 id="next-title">Xem tiếp</h2>
+              <button type="button" class="autoplay-switch" data-autoplay-next role="switch" aria-checked="false" aria-label="Tự động phát video kế tiếp">
+                <span>Tự động phát</span><span class="switch-track" aria-hidden="true"></span>
+              </button>
+            </div>
+            <div class="filters next-filters" id="next-filters" aria-label="Lọc video xem tiếp">
+              <button type="button" class="filter" data-next-tab="all" aria-pressed="false">Tất cả</button>
+              <button type="button" class="filter" data-next-tab="channel" aria-pressed="false"><span id="next-channel-label">Của chủ kênh</span></button>
+              <button type="button" class="filter" data-next-tab="related" aria-pressed="true">Liên quan</button>
+              <button type="button" class="filter" data-next-tab="personal" aria-pressed="false">Dành cho bạn</button>
+            </div>
+            <p id="next-status" class="query-status" role="status" hidden></p>
+            <div id="next-list"></div>
+            <button type="button" class="button subtle" id="next-more" hidden>Tải thêm video</button>
+          </section>
+          </aside>
+        </div>
+      </section>
+
+      <section id="channel-view" class="channel-view" aria-labelledby="channel-title" hidden>
+        <button type="button" class="button back-button" id="channel-back"><span data-icon="back"></span><span>Quay lại</span></button>
+        <div id="channel-banner" class="channel-banner" hidden></div>
+        <header class="channel-heading">
+          <div id="channel-avatar" class="channel-avatar"></div>
+          <div class="channel-intro">
+            <h1 id="channel-title" tabindex="-1">Kênh YouTube</h1>
+            <p id="channel-summary"></p>
+            <p id="channel-preview" class="channel-preview" hidden></p>
+            <div id="channel-actions" class="channel-actions" hidden>
+              <button type="button" class="button primary" id="channel-follow" aria-pressed="false" title="Theo dõi kênh trong Khai-Youtube">Theo dõi</button>
+              <button type="button" class="button subtle" id="channel-about-tab" aria-haspopup="dialog" aria-controls="channel-about"><span data-icon="info"></span><span>Giới thiệu</span></button>
+            </div>
+          </div>
+        </header>
+        <p id="channel-status" class="form-status" role="status" hidden></p>
+        <button type="button" class="button subtle" id="channel-settings" data-view="settings" hidden>Mở Cài đặt</button>
+        <div id="channel-videos">
+          <h2 class="channel-videos-heading">Video của kênh</h2>
+          <div id="channel-cards" class="cards"></div>
+          <button type="button" class="button subtle" id="channel-more" hidden>Tải thêm video</button>
+        </div>
+      </section>
+
+      <section id="settings-view" class="settings-view" aria-labelledby="settings-title" hidden>
+        <div class="section-heading"><h1 id="settings-title" tabindex="-1">Cài đặt</h1></div>
+        <div class="settings-workspace">
+        <article class="settings-panel settings-api" aria-labelledby="youtube-api-title">
+          <div class="settings-heading">
+            <span class="settings-icon" data-icon="settings"></span>
+            <div>
+              <h2 id="youtube-api-title">YouTube Data API</h2>
+              <p>Cấu hình tìm kiếm và danh sách video phổ biến.</p>
+            </div>
+            <span id="youtube-key-count" class="key-badge"></span>
+          </div>
+          <nav class="api-tabs" aria-label="Cài đặt API YouTube">
+            <button type="button" data-key-panel="config" aria-pressed="true">Cấu hình</button>
+            <button type="button" data-key-panel="history" aria-pressed="false">Lịch sử key</button>
+            <button type="button" data-key-panel="guide" aria-pressed="false">Hướng dẫn lấy key</button>
+          </nav>
+          <section id="api-panel-config" aria-label="Cấu hình key">
+            <div class="quota-summary" aria-label="Quota đã dùng hôm nay">
+              <div><strong>Quota đã dùng hôm nay</strong><p>Tính trong ứng dụng này, theo ngày Thái Bình Dương.</p></div>
+              <div><strong id="quota-search">0</strong><span>Lượt tìm kiếm</span></div>
+              <div><strong id="quota-read">0</strong><span>Đơn vị đọc</span></div>
+            </div>
+            <form id="youtube-api-form">
+              <div class="key-field-heading">
+                <label for="youtube-keys">API key, mỗi key một dòng</label>
+                <button type="button" class="button subtle" id="youtube-key-visibility" aria-controls="youtube-keys" aria-pressed="false">Hiện key</button>
+              </div>
+              <textarea id="youtube-keys" class="mask-keys" rows="5" maxlength="8192" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Dán danh sách API key"></textarea>
+              <p class="dialog-note">Danh sách hợp lệ được lưu ngay khi dán. Key thuộc cùng dự án Google Cloud sẽ quay theo thứ tự đã nhập.</p>
+              <p id="youtube-key-status" class="form-status" role="status" hidden></p>
+              <div class="dialog-actions api-actions">
+                <button type="submit" class="button primary">Lưu Key</button>
+                <button type="button" class="button subtle" id="youtube-import">Nạp từ tệp</button>
+                <input type="file" id="youtube-key-file" accept="text/plain,.txt" hidden>
+                <button type="button" class="button subtle" id="youtube-check-keys">Kiểm tra key YouTube</button>
+                <button type="button" class="button subtle" id="youtube-stop-check" hidden>Dừng kiểm tra</button>
+                <button type="button" class="button subtle" id="youtube-clear-keys">Xóa cấu hình</button>
+              </div>
+            </form>
+          </section>
+          <section id="api-panel-history" class="api-subpanel" aria-labelledby="api-history-heading" hidden>
+            <div class="api-section-head"><h3 id="api-history-heading">Lịch sử key YouTube</h3><span id="youtube-history-count" class="key-badge"></span></div>
+            <p class="dialog-note">Chọn key để đưa lại vào cấu hình. Hệ thống giữ nguyên thứ tự trong danh sách.</p>
+            <div class="dialog-actions">
+              <button type="button" class="button primary" id="youtube-apply-selected">Dùng key đã chọn</button>
+              <button type="button" class="button subtle" id="youtube-use-all">Dùng tất cả</button>
+              <button type="button" class="button subtle" id="youtube-select-all">Chọn hết</button>
+              <button type="button" class="button subtle" id="youtube-select-none">Bỏ chọn</button>
+              <button type="button" class="button subtle danger" id="youtube-clear-history">Xóa lịch sử</button>
+            </div>
+            <div id="history-clear-confirm" class="form-status" hidden>
+              <p>Xóa toàn bộ lịch sử key trên thiết bị này?</p>
+              <div class="dialog-actions">
+                <button type="button" class="button subtle" id="youtube-cancel-clear">Hủy</button>
+                <button type="button" class="button subtle danger" id="youtube-confirm-clear">Xác nhận xóa</button>
+              </div>
+            </div>
+            <div id="youtube-key-history" class="key-list"></div>
+            <p id="youtube-history-empty" class="dialog-note" hidden>Chưa có key trong lịch sử.</p>
+          </section>
+          <section id="api-panel-guide" class="api-subpanel" aria-labelledby="api-guide-heading" hidden>
+            <h3 id="api-guide-heading">Lấy API key YouTube</h3>
+            <ol class="api-guide">
+              <li>Mở <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">YouTube Data API v3</a>, chọn dự án Google Cloud của bạn rồi bật API.</li>
+              <li>Trong <a href="https://console.cloud.google.com/apis/credentials">Thông tin xác thực</a>, chọn <strong>Tạo thông tin đăng nhập → Khóa API</strong>.</li>
+              <li>Giới hạn key cho YouTube Data API v3. Nếu dùng giới hạn theo trang web, thêm địa chỉ Khai-Youtube bạn đang dùng.</li>
+              <li>Dán mỗi key vào một dòng trong <strong>Cấu hình</strong>, rồi chọn <strong>Kiểm tra key YouTube</strong>.</li>
+            </ol>
+            <p class="dialog-note">Giữ API key trong Cài đặt trên thiết bị. Kết quả kiểm tra phân biệt lỗi key, quyền truy cập và hạn mức.</p>
+          </section>
+        </article>
+        <details class="settings-panel api-key-health" id="youtube-health">
+          <summary>
+            <strong>Kết quả kiểm tra key</strong>
+            <span id="youtube-next-key" class="key-badge" hidden></span>
+          </summary>
+          <p id="youtube-health-empty" class="dialog-note">Chưa có API key để kiểm tra.</p>
+          <p id="youtube-health-note" class="dialog-note" hidden>Mỗi lần kiểm tra gửi tối đa hai yêu cầu mỗi key cho Google. Kết quả ghi nhận lúc kiểm tra.</p>
+          <p id="youtube-check-progress" class="form-status" role="status" hidden></p>
+          <div id="youtube-check-results" class="key-list"></div>
+        </details>
+        <article class="settings-panel settings-row settings-account">
+          <div class="settings-heading">
+            <span class="settings-icon" data-icon="user"></span>
+            <div><h2>Tài khoản Google</h2><p>Đăng nhập hoặc cấu hình OAuth.</p></div>
+          </div>
+          <button type="button" class="button subtle" id="settings-account">Quản lý tài khoản</button>
+        </article>
+        </div>
+      </section>
+      <footer>Khai-Youtube <span>•</span> <button type="button" class="text-button" id="credits-button" data-help>Quyền riêng tư</button><span class="mobile-about"><span>•</span> <button type="button" class="text-button" data-about-label data-help>Thông tin</button></span></footer>
+    </main>
+  </div>
+
+  <button type="button" class="icon-button scroll-to-top" id="scroll-to-top" title="Lên đầu trang" aria-label="Lên đầu trang" hidden><span data-icon="up"></span></button>
+
+  <dialog id="account-dialog" class="dialog" aria-labelledby="account-title">
+    <div class="dialog-header"><h2 id="account-title">Tài khoản</h2><button class="icon-button" data-close aria-label="Đóng"><span data-icon="close"></span></button></div>
+    <p id="account-message">Đăng nhập bằng Google để dùng tủ phim riêng trên thiết bị này.</p>
+    <div id="identity-slot"></div>
+    <button type="button" id="native-sign-in" class="button primary" hidden>Đăng nhập bằng Google</button>
+    <button type="button" id="sign-out" class="button subtle" hidden>Đăng xuất</button>
+    <section id="identity-config" aria-labelledby="identity-config-title">
+      <h3 id="identity-config-title">Cấu hình Google OAuth</h3>
+      <form id="identity-form">
+        <label for="client-id">Web OAuth Client ID</label>
+        <div class="oauth-row">
+          <input type="text" id="client-id" placeholder="…apps.googleusercontent.com" required autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button class="icon-button oauth-copy" type="button" data-copy="client-id" aria-label="Sao chép Client ID" title="Sao chép Client ID"><span data-icon="copy"></span></button>
+        </div>
+        <div class="dialog-actions">
+          <button class="button primary" id="save-client-id" type="submit">Lưu Client ID</button>
+        </div>
+        <p id="oauth-copy-status" class="form-status" role="status" hidden></p>
+        <div id="oauth-web-values">
+          <p class="dialog-note">Thêm địa chỉ dưới đây vào <strong>Authorized JavaScript origins</strong> của Web OAuth Client ID.</p>
+          <div class="oauth-row oauth-value">
+            <code id="identity-origin"></code>
+            <button class="icon-button oauth-copy" type="button" data-copy="identity-origin" aria-label="Sao chép địa chỉ web" title="Sao chép địa chỉ web"><span data-icon="copy"></span></button>
+          </div>
+        </div>
+        <div id="oauth-android-values" hidden>
+          <p class="dialog-note">Tạo thêm OAuth Client ID loại <strong>Android</strong> trong cùng dự án. Dùng thông tin từ APK đang cài bên dưới.</p>
+          <div class="oauth-row oauth-value">
+            <div><span>Package name</span><code id="identity-package"></code></div>
+            <button class="icon-button oauth-copy" type="button" data-copy="identity-package" aria-label="Sao chép tên gói Android" title="Sao chép tên gói Android"><span data-icon="copy"></span></button>
+          </div>
+          <div class="oauth-row oauth-value" id="oauth-fingerprint" hidden>
+            <div><span>SHA-1</span><code id="identity-sha1"></code></div>
+            <button class="icon-button oauth-copy" type="button" data-copy="identity-sha1" aria-label="Sao chép SHA-1" title="Sao chép SHA-1"><span data-icon="copy"></span></button>
+          </div>
+        </div>
+      </form>
+      <div class="oauth-links">
+        <a class="oauth-link" href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener"><span data-icon="external"></span>Google Cloud · Tạo Client ID</a>
+        <a class="oauth-link" href="https://console.cloud.google.com/auth/branding" target="_blank" rel="noopener"><span data-icon="external"></span>Màn hình đồng ý OAuth</a>
+        <a class="oauth-link" href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener"><span data-icon="external"></span>Người dùng thử nghiệm</a>
+      </div>
+    </section>
+    <p id="account-status" class="form-status" role="status" hidden></p>
+  </dialog>
+
+  <dialog id="channel-about" class="dialog channel-about" aria-labelledby="channel-about-title">
+    <div class="dialog-header">
+      <h2 id="channel-about-title"></h2>
+      <button type="button" class="icon-button" data-close aria-label="Đóng"><span data-icon="close"></span></button>
+    </div>
+    <div class="channel-about-body">
+      <section aria-labelledby="channel-description-title">
+        <h3 id="channel-description-title">Mô tả</h3>
+        <p id="channel-description"></p>
+      </section>
+      <section class="channel-statistics" aria-labelledby="channel-details-title">
+        <h3 id="channel-details-title">Thông tin kênh</h3>
+        <dl id="channel-facts"></dl>
+        <p id="channel-source"></p>
+      </section>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="button subtle" id="channel-share"><span data-icon="share"></span><span>Sao chép liên kết kênh</span></button>
+    </div>
+    <p id="channel-share-status" class="form-status" role="status" hidden></p>
+  </dialog>
+
+  <dialog id="help-dialog" class="dialog" aria-labelledby="help-title">
+    <div class="dialog-header"><h2 id="help-title" data-about-label>Thông tin</h2><button class="icon-button" data-close aria-label="Đóng"><span data-icon="close"></span></button></div>
+    <p>Video YouTube phát bằng trình nhúng chính thức và có thể hiển thị quảng cáo do YouTube phân phối.</p>
+    <h3>Quyền riêng tư</h3>
+    <p>Video đã lưu, lịch sử, đánh giá, kênh theo dõi và API key nằm trong bộ nhớ của trình duyệt hoặc ứng dụng. Khi tải dữ liệu YouTube, ứng dụng gửi API key và thông tin truy vấn tới Google. Google xử lý đăng nhập, còn YouTube xử lý phát nội dung nhúng. <a href="https://policies.google.com/privacy">Chính sách bảo mật Google</a> và <a href="https://www.youtube.com/t/terms">Điều khoản YouTube</a>.</p>
+  </dialog>
+</body>
+</html>

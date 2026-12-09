@@ -1,0 +1,323 @@
+import { getChannelUploads, getUploadsPlaylists, getYouTubeVideos, listKeys } from "./youtube.js";
+
+const stopWords = new Set("cach cua cho cung bang nhung mot cac va tren trong voi khi nay noi dung video clip tap phan full official the and from with this that your you".split(" "));
+const recentUploadAge = 7 * 24 * 60 * 60 * 1000;
+
+function key(text) {
+  return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
+}
+
+function topicWords(text) {
+  return new Set((key(text).match(/[\p{L}\p{N}]+/gu) || []).filter(word => word.length > 2 && !stopWords.has(word)));
+}
+
+export function relatedQuery(video) {
+  const title = (video.title || "").trim();
+  if (!title || title === `Video YouTube · ${video.videoId}`) return "";
+  const parts = title.split(/\s*[|｜]\s*|\s+[–—-]\s+/u);
+  const cleanHeading = parts[0]
+    .replace(/\[(?:official|vietsub|lyrics|mv|hd|4k|tập\s*\d+)[^\]]*\]/gi, " ")
+    .replace(/#[\p{L}\p{N}_]+/gu, " ").trim();
+  const heading = topicWords(cleanHeading).size < 2 && parts[1] ?
+    [cleanHeading, parts[1]].filter(Boolean).join(" ") : cleanHeading || title;
+  const titleWords = topicWords(heading);
+  const tag = (video.tags || []).find(value => {
+    const words = topicWords(value);
+    return words.size >= 2 && words.size <= 5 && value.length <= 45 && [...words].every(word => titleWords.has(word));
+  });
+  const phrase = heading.split(/\s+/u).slice(0, 10).join(" ");
+  return tag && heading.split(/\s+/u).length > 9 ? tag : Array.from(phrase).slice(0, 100).join("");
+}
+
+function crossChannelQuery(video) {
+  const query = relatedQuery(video);
+  if (!query) return "";
+  const author = key(video.author || "").replace(/\s+(?:official|chinh thuc)$/u, "").trim();
+  const title = (video.title || query).split(/\s*[|｜]\s*|\s+[–—-]\s+/u)
+    .map(part => part.trim()).find(part => part && key(part) !== author) || query;
+  const titleWords = topicWords(title);
+  const authorWords = topicWords(author);
+  const topic = (video.tags || []).find(tag => {
+    const words = topicWords(tag);
+    return words.size >= 2 && words.size <= 4 && tag.length <= 48 &&
+      [...words].every(word => titleWords.has(word)) && [...words].some(word => !authorWords.has(word));
+  });
+  const terms = title.replace(/#[\p{L}\p{N}_]+/gu, " ").trim().split(/\s+/u);
+  return topic || terms.slice(0, 6).join(" ").slice(0, 100) || query;
+}
+
+function shuffle(items) {
+  const shuffled = [...items];
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(Math.random() * (index + 1));
+    [shuffled[index], shuffled[swap]] = [shuffled[swap], shuffled[index]];
+  }
+  return shuffled;
+}
+
+function mixChannels(items, video) {
+  const groups = new Map();
+  const author = key(video.author || "");
+  for (const item of shuffle(items)) {
+    if (item.id === video.id || !item.channelId || item.channelId === video.channelId ||
+        (!video.channelId && author && key(item.author || "") === author)) continue;
+    if (!groups.has(item.channelId)) groups.set(item.channelId, []);
+    groups.get(item.channelId).push(item);
+  }
+  const mixed = [];
+  while (groups.size) {
+    for (const [id, group] of groups) {
+      mixed.push(group.shift());
+      if (!group.length) groups.delete(id);
+    }
+  }
+  return mixed;
+}
+
+function merge(items, currentId) {
+  const unique = new Map();
+  for (const item of items) if (item.id !== currentId && !unique.has(item.id)) unique.set(item.id, item);
+  return [...unique.values()];
+}
+
+function personalVideos(items, library) {
+  const watched = Object.values(library.history).sort((a, b) => b.at - a.at).slice(0, 15);
+  const saved = Object.values(library.saved).sort((a, b) => b.at - a.at).slice(0, 15);
+  const liked = [...watched, ...saved].filter(entry => library.reactions[entry.video.id] === "like");
+  const favorites = topicWords(liked.map(entry => entry.video.title).join(" "));
+  const interests = topicWords([...saved, ...watched].map(entry => entry.video.title).join(" "));
+  const now = Date.now();
+  const score = video => (library.followed[video.channelId] ? 4 : 0) +
+    [...topicWords(video.title)].reduce((total, word) => total + (favorites.has(word) ? 3 : interests.has(word) ? 1 : 0), 0);
+  return items.filter(video => !library.history[video.id] && library.reactions[video.id] !== "dislike")
+    .map(video => {
+      const published = Date.parse(video.publishedAt);
+      const recent = library.followed[video.channelId] && published <= now && published >= now - recentUploadAge;
+      return { video, published: recent ? published : 0, score: score(video) };
+    })
+    .sort((a, b) => b.published - a.published || b.score - a.score).map(entry => entry.video).slice(0, 15);
+}
+
+export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
+  const byId = id => document.getElementById(id);
+  const container = byId("watch-next");
+  const controls = byId("next-filters");
+  const tabs = [...controls.querySelectorAll("[data-next-tab]")];
+  const list = byId("next-list");
+  const message = byId("next-status");
+  const more = byId("next-more");
+  const followedUploads = new Map();
+  let current;
+
+  function visibleItems(watch) {
+    if (watch.queue?.tab === watch.tab) return watch.queue.items;
+    if (watch.tab === "local") return watch.local;
+    if (watch.tab === "personal") {
+      const { related, channel, all, video } = watch;
+      const library = getLibrary();
+      const now = Date.now();
+      const recent = Object.keys(library.followed).filter(id => library.followed[id])
+        .flatMap(id => followedUploads.get(id)?.items || []).filter(item => {
+          const published = Date.parse(item.publishedAt);
+          return published <= now && published >= now - recentUploadAge;
+        });
+      const candidates = merge([...recent, ...related.items, ...channel.items, ...all.items, ...getCandidateVideos()], video.id);
+      return personalVideos(candidates, library);
+    }
+    return watch[watch.tab].items;
+  }
+
+  function render() {
+    if (!current) return;
+    const { tab, video, related, channel, all, queue } = current;
+    const items = visibleItems(current);
+    if (tab === "local") {
+      container.hidden = !items.length && !queue;
+      message.textContent = "Đã đến cuối danh sách xem tiếp.";
+      message.hidden = items.length > 0 || !queue;
+      list.replaceChildren(...items.map(makeRow));
+      return;
+    }
+    const carried = queue?.tab === tab;
+    const visibleData = tab === "channel" ? channel : tab === "all" ? all : related;
+    const loading = !carried && (visibleData.loading || (tab === "personal" && current.followedLoading));
+    const error = !carried && visibleData.error;
+    const hasKeys = listKeys().length > 0;
+    const empty = carried ? "Đã đến cuối danh sách xem tiếp." : tab === "channel" ? "Chưa tìm thấy video công khai khác của kênh." :
+      tab === "personal" ? "Chưa có thêm video theo lịch sử và danh sách đã lưu." :
+      tab === "all" ? "Chưa tìm thấy video cùng chủ đề từ kênh khác." : "Chưa tìm thấy video cùng chủ đề.";
+    message.textContent = !items.length && loading ? "Đang tải video…" :
+      (items.length && tab === "personal" ? "" : error) ||
+      (items.length ? "" : hasKeys || carried ? empty : "Thêm YouTube API key trong Cài đặt để tải video xem tiếp.");
+    message.hidden = !message.textContent;
+    const author = video.author && video.author !== "YouTube" ? `Của ${video.author}` : "Của chủ kênh";
+    const label = byId("next-channel-label");
+    label.textContent = author;
+    label.parentElement.title = author;
+    tabs.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.nextTab === tab)));
+    list.replaceChildren(...items.map(makeRow));
+    more.hidden = carried || !hasKeys || tab === "personal" || !(visibleData.next || error);
+    more.disabled = loading;
+    more.textContent = loading ? "Đang tải…" : error ? "Thử lại" :
+      tab === "channel" ? "Tải thêm video của kênh" : "Xem thêm";
+  }
+
+  async function loadSuggestions(watch, mixed = false, append = false) {
+    const suggestions = mixed ? watch.all : watch.related;
+    if (suggestions.loading || (suggestions.loaded && !append)) return;
+    suggestions.loading = true;
+    suggestions.error = "";
+    render();
+    try {
+      const details = await watch.source?.details;
+      if (current !== watch) return;
+      const video = details || watch.video;
+      const query = mixed ? crossChannelQuery(video) : relatedQuery(video);
+      if (query) {
+        const result = await getYouTubeVideos(query, suggestions.next, watch.controller.signal, { maxResults: 30 });
+        const items = mixed ? mixChannels(result.items, video) : result.items;
+        suggestions.items = merge([...suggestions.items, ...items], watch.video.id);
+        suggestions.next = result.next;
+      }
+      suggestions.loaded = true;
+    } catch (error) {
+      suggestions.error = error.message;
+    } finally {
+      suggestions.loading = false;
+      if (current === watch) render();
+    }
+  }
+
+  async function loadChannel(watch, append = false) {
+    const channel = watch.channel;
+    if (channel.loading || (!append && channel.loaded)) return;
+    channel.loading = true;
+    channel.error = "";
+    render();
+    try {
+      const owner = await watch.source?.channel();
+      if (current !== watch) return;
+      if (owner) {
+        const result = await getChannelUploads(owner, append ? channel.next : "", watch.controller.signal, 10);
+        channel.items = merge([...channel.items, ...result.items], watch.video.id);
+        channel.next = result.next;
+      }
+      channel.loaded = true;
+    } catch (error) {
+      channel.error = error.message;
+    } finally {
+      channel.loading = false;
+      if (current === watch) render();
+    }
+  }
+
+  async function loadFollowed(watch) {
+    if (watch.followedLoading || watch.queue?.tab === "personal" || !listKeys().length) return;
+    const library = getLibrary();
+    const ids = Object.keys(library.followed).filter(id => library.followed[id] &&
+      /^UC[\w-]{22}$/.test(id) && !(followedUploads.get(id)?.expires > Date.now()));
+    if (!ids.length) return;
+    const signal = watch.controller.signal;
+    watch.followedLoading = true;
+    try {
+      for (let start = 0; start < ids.length && !signal.aborted; start += 50) {
+        const batch = ids.slice(start, start + 50);
+        let channels;
+        try {
+          channels = await getUploadsPlaylists(batch, signal);
+        } catch {
+          if (!signal.aborted) batch.forEach(id => cacheUploads(id, null));
+          continue;
+        }
+        if (signal.aborted) break;
+        const available = new Set(channels.map(channel => channel.id));
+        batch.filter(id => !available.has(id)).forEach(id => cacheUploads(id, []));
+        for (let index = 0; index < channels.length && !signal.aborted; index += 6) {
+          await Promise.all(channels.slice(index, index + 6).map(async channel => {
+            let items = null;
+            try { items = (await getChannelUploads(channel, "", signal, 15)).items; } catch {}
+            if (!signal.aborted) cacheUploads(channel.id, items);
+          }));
+        }
+        if (current === watch && watch.tab === "personal") render();
+      }
+    } finally {
+      watch.followedLoading = false;
+      if (current === watch && watch.tab === "personal") {
+        loadFollowed(watch);
+        render();
+      }
+    }
+  }
+
+  function cacheUploads(id, items) {
+    const previous = followedUploads.get(id);
+    followedUploads.set(id, { items: items || previous?.items || [], expires: Date.now() + (items ? 300000 : 30000) });
+  }
+
+  function select(tab) {
+    if (!current) return;
+    current.tab = tab;
+    if (current.queue?.tab !== tab && listKeys().length) {
+      if (tab === "channel") loadChannel(current);
+      else if (tab === "all" || tab === "related") loadSuggestions(current, tab === "all");
+      else if (tab === "personal") {
+        loadSuggestions(current);
+        loadFollowed(current);
+      }
+    }
+    render();
+  }
+
+  tabs.forEach(button => button.addEventListener("click", () => select(button.dataset.nextTab)));
+  more.addEventListener("click", () => {
+    if (!current || current.queue?.tab === current.tab) return;
+    if (current.tab === "channel") loadChannel(current, Boolean(current.channel.next));
+    else if (current.tab === "all" || current.tab === "related") {
+      loadSuggestions(current, current.tab === "all", true);
+    }
+  });
+
+  function close() {
+    current?.controller?.abort();
+    current = null;
+  }
+
+  function nextEntry(videoId) {
+    if (!current) return null;
+    const items = visibleItems(current);
+    const index = videoId ? items.findIndex(item => item.id === videoId) : 0;
+    if (index < 0 || !items[index]) return null;
+    return { video: items[index], continuation: { tab: current.tab, items: items.slice(index + 1) } };
+  }
+
+  return {
+    close,
+    next: nextEntry,
+    refresh() {
+      if (current?.tab !== "personal") return;
+      loadFollowed(current);
+      render();
+    },
+    open(video, source, localVideos, continuation) {
+      close();
+      const youtube = video.kind === "youtube";
+      controls.hidden = !youtube;
+      more.hidden = true;
+      message.hidden = true;
+      if (!youtube) {
+        current = { video, tab: "local", local: merge(localVideos, video.id).slice(0, 6), queue: continuation };
+        render();
+        return;
+      }
+      container.hidden = false;
+      current = {
+        video, source, controller: new AbortController(), tab: continuation?.tab || "related", queue: continuation,
+        all: { items: [], loading: false, loaded: false, error: "", next: "" },
+        related: { items: [], loading: false, loaded: false, error: "", next: "" },
+        channel: { items: [], loading: false, loaded: false, error: "", next: "" }
+      };
+      select(current.tab);
+    }
+  };
+}

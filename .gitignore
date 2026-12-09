@@ -1,0 +1,14 @@
+.toolchain/
+.vercel/
+.gradle/
+.openai/
+android/.gradle/
+android/build/
+android/local.properties
+android/app/build/
+releases/
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore

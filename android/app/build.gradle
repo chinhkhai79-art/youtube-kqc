@@ -1,0 +1,33 @@
+plugins {
+    id 'com.android.application' version '8.12.3'
+}
+
+def release = new groovy.json.JsonSlurper().parse(file('../../dist/version.json'))
+
+android {
+    namespace 'app.khaiyoutube.android'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+
+    defaultConfig {
+        applicationId 'app.khaiyoutube.android'
+        minSdk 26
+        targetSdk 36
+        versionCode release.versionCode
+        versionName release.version
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets.main.assets.srcDirs = ['../../dist']
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.14.0'
+    implementation 'androidx.credentials:credentials:1.5.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+}
