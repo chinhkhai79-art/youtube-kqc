@@ -258,19 +258,21 @@ export async function getYouTubeVideos(query, pageToken, signal, options = {}) {
     if (!video.categoryId && options.categoryId) video.categoryId = options.categoryId;
     return video;
   });
-  return { items: searching ? await withVideoStats(items, signal) : items, next: data.nextPageToken || "" };
+  return { items: searching ? await withVideoStats(items, signal, options.includeCategory) : items, next: data.nextPageToken || "" };
 }
 
-export async function withVideoStats(videos, signal) {
+export async function withVideoStats(videos, signal, includeCategory = false) {
   if (!videos.length) return videos;
   try {
     const data = await requestWithNextKey("videos", {
-      part: "statistics,contentDetails", id: [...new Set(videos.map(video => video.videoId))].join(",")
+      part: includeCategory ? "snippet,statistics,contentDetails" : "statistics,contentDetails",
+      id: [...new Set(videos.map(video => video.videoId))].join(",")
     }, signal);
     const byVideoId = new Map(data.items.map(item => [item.id, item]));
     return videos.map(video => {
       const details = byVideoId.get(video.videoId);
       return details ? { ...video, views: details.statistics?.viewCount ?? video.views,
+        categoryId: details.snippet?.categoryId ?? video.categoryId,
         duration: durationSeconds(details.contentDetails?.duration) || video.duration } : video;
     });
   } catch (error) {

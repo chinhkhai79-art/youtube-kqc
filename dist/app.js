@@ -677,7 +677,6 @@ function showVideo(video, continuation = null, tab = "related", automatic = fals
   }
   credit.hidden = !video.license;
   byId("player-details").hidden = !video.description && !video.license && video.kind !== "youtube";
-  byId("watch-discussion").hidden = video.kind !== "youtube";
   byId("player-status").hidden = true;
   byId("player-save").hidden = video.kind === "local";
   byId("player-share").hidden = video.kind !== "youtube";
@@ -966,11 +965,6 @@ byId("player-save").addEventListener("click", () => { if (activeVideo) toggleSav
 byId("watch-back").addEventListener("click", () => leaveWatch());
 byId("description-toggle").addEventListener("click", event => {
   setDescriptionExpanded(event.currentTarget.getAttribute("aria-expanded") !== "true");
-});
-byId("jump-to-comments").addEventListener("click", () => {
-  const heading = byId("comments-title");
-  heading.scrollIntoView({ block: "start" });
-  heading.focus({ preventScroll: true });
 });
 for (const reaction of ["like", "dislike"]) {
   byId(`player-${reaction}`).addEventListener("click", () => {
