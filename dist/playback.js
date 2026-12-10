@@ -140,6 +140,22 @@ export function setupPlayback(onError, onEnded) {
     onEnded();
   }
 
+  function syncYouTubeState(active, yt, player, state = player.getPlayerState()) {
+    if (source !== active) return;
+    if (state === yt.PlayerState.PLAYING) {
+      active.started = true;
+      active.ended = false;
+    } else if (state === yt.PlayerState.ENDED) {
+      const duration = player.getDuration();
+      if (duration > 1 && player.getCurrentTime() >= duration - 1) active.started = true;
+      finish(active);
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) source?.sync?.();
+  });
+
   function fullscreenLabel() {
     const active = document.fullscreenElement === shell || shell.classList.contains("player-expanded");
     toggleIcon(fs, active, active ? "Thoát toàn màn hình" : "Toàn màn hình");
@@ -260,16 +276,14 @@ export function setupPlayback(onError, onEnded) {
                   volume: () => target.getVolume(), setVolume: value => target.setVolume(value),
                   muted: () => target.isMuted(), setMuted: value => value ? target.mute() : target.unMute()
                 };
+                active.sync = () => syncYouTubeState(active, yt, target);
+                active.sync();
                 update();
               },
-              onStateChange: ({ data } = {}) => {
+              onStateChange: ({ data, target = active.iframePlayer } = {}) => {
                 if (source !== active) return;
-                if (data === yt.PlayerState.PLAYING) {
-                  active.started = true;
-                  active.ended = false;
-                }
+                if (target) syncYouTubeState(active, yt, target, data);
                 update();
-                if (data === yt.PlayerState.ENDED) finish(active);
               },
               onPlaybackRateChange: update,
               onAutoplayBlocked: () => {
@@ -284,7 +298,10 @@ export function setupPlayback(onError, onEnded) {
         } catch {}
       }
       if (source !== active) return;
-      timer = setInterval(update, 500);
+      timer = setInterval(() => {
+        active.sync?.();
+        update();
+      }, 500);
       update();
     },
     detach() {

@@ -2,6 +2,7 @@ import { getChannelUploads, getUploadsPlaylists, getYouTubeVideos, hasYoutubeAcc
 
 const stopWords = new Set("cach cua cho cung bang nhung mot cac va tren trong voi khi nay noi dung video clip tap phan full official the and from with this that your you".split(" "));
 const recentUploadAge = 7 * 24 * 60 * 60 * 1000;
+const allPageSize = 12;
 
 function key(text) {
   return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
@@ -121,10 +122,15 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
     const related = getCandidateVideos().filter(item => item.kind === "youtube" &&
       [...topicWords(item.title)].some(word => words.has(word)));
     const items = merge([...related, ...watch.channel.items], watch.video.id);
-    return prioritizeLandscape(watch.tab === "all" ? mixChannels(items, watch.video) : items, watch.video).slice(0, 30);
+    return watch.tab === "all" ? mixChannels(items, watch.video) : prioritizeLandscape(items, watch.video).slice(0, 30);
   }
 
   function visibleItems(watch) {
+    if (watch.tab === "all") {
+      const all = watch.all;
+      const items = all.quota ? merge([...all.items, ...quotaSuggestions(watch)], watch.video.id) : all.items;
+      return prioritizeLandscape(items.filter(item => !all.excluded.has(item.id)), watch.video);
+    }
     if (watch.queue?.tab === watch.tab) return watch.queue.items;
     if (watch.tab === "local") return watch.local;
     if (watch.tab === "personal") {
@@ -154,13 +160,14 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
       list.replaceChildren(...items.map(makeRow));
       return;
     }
-    const carried = queue?.tab === tab;
+    const carried = tab !== "all" && queue?.tab === tab;
     const visibleData = tab === "channel" ? channel : tab === "all" ? all : related;
-    const loading = !carried && (visibleData.loading || (tab === "personal" && current.followedLoading));
+    const loading = !carried && (visibleData.loading || (tab === "personal" && current.followedLoading) ||
+      (tab === "all" && all.quota && channel.loading));
     const error = !carried && visibleData.error;
-    const showingFallback = !carried && visibleData.quota && !visibleData.items.length && items.length && tab !== "personal";
+    const showingFallback = !carried && visibleData.quota && items.length && tab !== "personal";
     const hasKeys = hasYoutubeAccess();
-    const empty = carried ? "Đã đến cuối danh sách xem tiếp." : tab === "channel" ? "Chưa tìm thấy video công khai khác của kênh." :
+    const empty = carried || (tab === "all" && queue?.tab === tab) ? "Đã đến cuối danh sách xem tiếp." : tab === "channel" ? "Chưa tìm thấy video công khai khác của kênh." :
       tab === "personal" ? "Chưa có thêm video theo lịch sử và danh sách đã lưu." :
       "Chưa tìm thấy video cùng chủ đề.";
     message.textContent = showingFallback ? "Đã hết lượt tìm kiếm. Đang hiển thị video từ kênh và gợi ý đã tải." :
@@ -173,10 +180,12 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
     label.textContent = author;
     label.parentElement.title = author;
     tabs.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.nextTab === tab)));
-    list.replaceChildren(...items.map(makeRow));
-    more.hidden = carried || !hasKeys || tab === "personal" || !(visibleData.next || error);
+    list.replaceChildren(...(tab === "all" ? items.slice(0, all.limit) : items).map(makeRow));
+    const canLoad = tab === "all" && all.quota ? !channel.loaded || Boolean(channel.next || channel.error) :
+      Boolean(visibleData.next || error);
+    more.hidden = carried || tab === "personal" || (!(tab === "all" && items.length > all.limit) && !(hasKeys && canLoad));
     more.disabled = loading;
-    more.textContent = loading ? "Đang tải…" : error ? "Thử lại" :
+    more.textContent = loading ? "Đang tải…" : error && !(tab === "all" && all.quota) ? "Thử lại" :
       tab === "channel" ? "Tải thêm video của kênh" : "Xem thêm";
   }
 
@@ -192,6 +201,7 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
       const video = details || watch.video;
       const query = suggestions.query || (mixed ? crossChannelQuery(video) : relatedQuery(video));
       if (query) {
+        suggestions.query = query;
         const result = await getYouTubeVideos(query, suggestions.next, watch.controller.signal, { maxResults: 30 });
         let items = result.items;
         suggestions.next = result.next;
@@ -218,7 +228,7 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
       suggestions.quota = false;
     } catch (error) {
       suggestions.error = error.message;
-      if (current === watch && error.code === "quota" && !suggestions.items.length) {
+      if (current === watch && error.code === "quota" && (mixed || !suggestions.items.length)) {
         suggestions.quota = true;
         await loadChannel(watch);
       }
@@ -303,7 +313,7 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
   function select(tab) {
     if (!current) return;
     current.tab = tab;
-    if (current.queue?.tab !== tab && hasYoutubeAccess()) {
+    if ((tab === "all" || current.queue?.tab !== tab) && hasYoutubeAccess()) {
       if (tab === "channel") loadChannel(current);
       else if (tab === "all" || tab === "related") loadSuggestions(current, tab === "all");
       else if (tab === "personal") {
@@ -319,11 +329,20 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
     select(button.dataset.nextTab);
     onTabChange(current.tab);
   }));
-  more.addEventListener("click", () => {
-    if (!current || current.queue?.tab === current.tab) return;
-    if (current.tab === "channel") loadChannel(current, Boolean(current.channel.next));
-    else if (current.tab === "all" || current.tab === "related") {
-      loadSuggestions(current, current.tab === "all", true);
+  more.addEventListener("click", async () => {
+    const watch = current;
+    if (!watch) return;
+    if (watch.tab === "all") {
+      if (visibleItems(watch).length <= watch.all.limit) {
+        if (watch.all.quota) await loadChannel(watch, Boolean(watch.channel.next || watch.channel.error));
+        else await loadSuggestions(watch, true, true);
+      }
+      if (current !== watch) return;
+      watch.all.limit += allPageSize;
+      render();
+    } else if (watch.queue?.tab !== watch.tab) {
+      if (watch.tab === "channel") loadChannel(watch, Boolean(watch.channel.next));
+      else if (watch.tab === "related") loadSuggestions(watch, false, true);
     }
   });
 
@@ -337,7 +356,12 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
     const items = visibleItems(current);
     const index = videoId ? items.findIndex(item => item.id === videoId) : 0;
     if (index < 0 || !items[index]) return null;
-    return { video: items[index], continuation: { tab: current.tab, items: items.slice(index + 1) } };
+    const continuation = { tab: current.tab, items: items.slice(index + 1) };
+    if (current.tab === "all") {
+      const { query, next, quota, excluded } = current.all;
+      continuation.all = { query, next, quota, excluded: [...excluded, current.video.id, ...items.slice(0, index + 1).map(item => item.id)] };
+    }
+    return { video: items[index], continuation };
   }
 
   return {
@@ -360,9 +384,14 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
         return;
       }
       container.hidden = false;
+      const previous = continuation?.all;
       current = {
         video, source, controller: new AbortController(), tab: tabs.some(button => button.dataset.nextTab === tab) ? tab : "related", queue: continuation,
-        all: { items: [], loading: false, loaded: false, error: "", next: "" },
+        all: {
+          items: previous ? continuation.items : [], loading: false, loaded: Boolean(previous),
+          error: "", limit: allPageSize, query: previous?.query || "", next: previous?.next || "",
+          quota: Boolean(previous?.quota), excluded: new Set(previous?.excluded)
+        },
         related: { items: [], loading: false, loaded: false, error: "", next: "" },
         channel: { items: [], loading: false, loaded: false, error: "", next: "" }
       };

@@ -34,6 +34,7 @@ const icons = {
   gear: '<path d="M10 3h4l.7 2.4 2 .9 2.3-.8 2 3.5-1.8 1.6v2.8l1.8 1.6-2 3.5-2.3-.8-2 .9L14 21h-4l-.7-2.4-2-.9-2.3.8-2-3.5 1.8-1.6v-2.8L3 9l2-3.5 2.3.8 2-.9z"/><circle cx="12" cy="12" r="3"/>',
   speed: '<path d="M4 18a9 9 0 1 1 16 0M12 13l4-4M7 13h.01M12 7h.01M17 13h.01"/><circle cx="12" cy="15" r="2"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
   video: '<rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/>',
   fullscreen: '<path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/>',
   exitFullscreen: '<path d="M4 10h6V4m4 0v6h6m0 4h-6v6m-4 0v-6H4"/>',
@@ -73,6 +74,7 @@ let view = "home";
 let channelBack = null;
 let displayedChannel = null;
 let activeVideo = null;
+let watchMinimized = false;
 let returnFocus = null;
 let returnScroll = 0;
 let watchRoute = null;
@@ -82,6 +84,12 @@ let closingWatch = false;
 let youtube = { query: "", items: [], remaining: [], next: "", message: "", request: null, attempted: false, mode: "home", live: false, day: null };
 let shortShelf = { day: null, items: [] };
 const number = new Intl.NumberFormat("vi-VN");
+const publishTime = new Intl.DateTimeFormat("vi-VN", {
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Ho_Chi_Minh"
+});
+const publishDate = new Intl.DateTimeFormat("vi-VN", {
+  weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Ho_Chi_Minh"
+});
 
 function writeLibrary() {
   try {
@@ -270,11 +278,17 @@ function renderSearchChannel(feature) {
 
 function render() {
   const youtubeView = view === "home" || view === "shorts";
-  byId("feed-view").hidden = Boolean(activeVideo) || view === "settings" || view === "channel";
+  const fullWatch = Boolean(activeVideo) && !watchMinimized;
+  byId("feed-view").hidden = fullWatch || view === "settings" || view === "channel";
   byId("watch-view").hidden = !activeVideo;
+  byId("watch-view").classList.toggle("watch-minimized", watchMinimized);
+  byId("mini-player-bar").hidden = !watchMinimized;
+  if (activeVideo) byId("mini-player-title").textContent = activeVideo.title;
+  const file = byId("player-frame").querySelector("video");
+  if (file) file.controls = watchMinimized;
   updateNavigationButton();
-  byId("settings-view").hidden = Boolean(activeVideo) || view !== "settings";
-  byId("channel-view").hidden = Boolean(activeVideo) || view !== "channel";
+  byId("settings-view").hidden = fullWatch || view !== "settings";
+  byId("channel-view").hidden = fullWatch || view !== "channel";
   document.querySelectorAll(".nav-item[data-view]").forEach(button => {
     if (button.dataset.view === view) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
@@ -283,7 +297,7 @@ function render() {
     setSaveButton(byId("player-save"), Boolean(library.saved[activeVideo.id]), activeVideo.title);
     renderWatchActions(activeVideo);
     watchNext.refresh();
-    return;
+    if (fullWatch) return;
   }
   if (view === "settings" || view === "channel") return;
   const query = search.value.trim();
@@ -338,7 +352,7 @@ function render() {
 }
 
 function setView(next) {
-  leaveWatch(() => {
+  browseFromWatch(() => {
     if (view === "channel" && next !== "channel") {
       channelPage.close();
       displayedChannel = null;
@@ -371,9 +385,9 @@ function saveNavigation() {
     url.searchParams.set("v", activeVideo.videoId);
     if (activeVideo.isShort) url.searchParams.set("short", "1");
     if (activeVideo.start > 0) url.searchParams.set("t", String(activeVideo.start));
-    route.watch = { id: activeVideo.id, kind: "youtube", tab: watchRoute.tab, stacked: watchRoute.stacked };
+    route.watch = { ...watchRoute, kind: "youtube", minimized: watchMinimized };
   } else if (activeVideo?.kind === "film" || activeVideo?.kind === "direct") {
-    route.watch = { id: activeVideo.id, kind: activeVideo.kind, stacked: watchRoute.stacked };
+    route.watch = { ...watchRoute, id: activeVideo.id, kind: activeVideo.kind, minimized: watchMinimized };
   } else if (displayedChannel) {
     url.searchParams.set("channel", displayedChannel.channelId);
   }
@@ -393,22 +407,27 @@ function restoreNavigation(route = {}) {
   } else if (route.watch?.kind === "direct") {
     video = parseLink(route.watch.id.slice(4));
   }
+  const depth = route.watch?.depth ?? Number(Boolean(route.watch?.stacked));
+  if (video && activeVideo) saveProgress();
   const channel = route.channel || (/^UC[\w-]{22}$/.test(channelId || "") ? { channelId } : null);
-  if (view === "channel" && !channel) channelPage.close();
+  if (view === "channel" && displayedChannel?.channelId !== channel?.channelId) channelPage.close();
   displayedChannel = channel;
   view = channel ? "channel" : ["home", "shorts", "saved", "history", "settings"].includes(route.view) ? route.view : "home";
   search.value = route.query || "";
   settingsTab = route.settingsTab || "api-tab-history";
   if (view === "channel") channelPage.open(channel.channelId, channel.author, channel.selection);
   if (view === "settings") enterKeySettings(settingsTab);
-  if (view === "home" || view === "shorts") {
+  if ((view === "home" || view === "shorts") && (youtube.mode !== view || youtube.query !== search.value ||
+      youtube.live !== Boolean(route.live) || Boolean(youtube.topic) !== Boolean(route.topic))) {
     const topic = route.topic && [...document.querySelectorAll("[data-topic]")].find(button => button.dataset.topic === route.query);
     if (topic) selectTopic(topic);
     else if (route.live || route.query) searchYouTube(route.query || "", false, Boolean(route.live), Boolean(route.query));
     else ensureFeed();
   }
+  ensureFeed();
   if (video) {
-    watchRoute = { stacked: Boolean(route.watch?.stacked) };
+    watchMinimized = Boolean(route.watch?.minimized);
+    watchRoute = { depth, previousVideo: route.watch?.previousVideo };
     showVideo(video, null, route.watch?.tab);
   } else {
     render();
@@ -432,7 +451,7 @@ function ensureFeed() {
 }
 
 function refreshDailyFeed() {
-  if (!document.hidden && !activeVideo && youtube.mode === view && youtube.day !== null && youtube.day !== feedDay()) ensureFeed();
+  if (!document.hidden && (!activeVideo || watchMinimized) && youtube.mode === view && youtube.day !== null && youtube.day !== feedDay()) ensureFeed();
 }
 
 async function populateShortShelf(day, homeVideos) {
@@ -599,10 +618,10 @@ function playDirect(video) {
   return media;
 }
 
-function playYouTube(video) {
+function playYouTube(video, autoplay) {
   const frame = element("iframe");
   const embed = new URL(`https://www.youtube.com/embed/${video.videoId}`);
-  embed.searchParams.set("autoplay", document.hidden ? "0" : "1");
+  embed.searchParams.set("autoplay", autoplay && !document.hidden ? "1" : "0");
   embed.searchParams.set("playsinline", "1");
   embed.searchParams.set("enablejsapi", "1");
   embed.searchParams.set("origin", location.origin);
@@ -616,22 +635,24 @@ function playYouTube(video) {
   return frame;
 }
 
-function openVideo(video, continuation = null) {
+function openVideo(video, continuation = null, automatic = false) {
   if (!activeVideo) {
     returnFocus = document.activeElement;
     returnScroll = window.scrollY;
-    watchRoute = { stacked: true };
-    history.pushState(null, "");
   } else {
     saveProgress();
   }
-  showVideo(video, continuation);
+  if (!automatic) watchMinimized = false;
+  watchRoute = { depth: (watchRoute?.depth || 0) + 1, previousVideo: Boolean(activeVideo) };
+  history.pushState(null, "");
+  showVideo(video, continuation, "related", automatic);
 }
 
-function showVideo(video, continuation = null, tab = "related") {
+function showVideo(video, continuation = null, tab = "related", automatic = false) {
   if (backgroundSource) stopBackground(false);
   clearPlayer();
   activeVideo = video;
+  byId("watch-back").setAttribute("aria-label", watchRoute.previousVideo ? "Quay lại video trước" : "Quay lại danh sách");
   setDescriptionExpanded(false);
   updateWatchVideo(video);
   const source = byId("player-source");
@@ -660,16 +681,27 @@ function showVideo(video, continuation = null, tab = "related") {
   byId("player-background").hidden = !window.KhaiMedia || !["film", "direct"].includes(video.kind) || !video.media?.startsWith("https://");
   byId("player-stop-background").hidden = !window.KhaiMedia || !backgroundPlaying;
   setSaveButton(byId("player-save"), Boolean(library.saved[video.id]), video.title);
-  const media = video.kind === "youtube" ? playYouTube(video) : playDirect(video);
-  byId("player-popup").hidden = !supportsPopup(media);
-  byId("player-frame").append(media);
-  playback.attach(media, Boolean(continuation));
+  function mountPlayer(autoplay = true) {
+    const media = video.kind === "youtube" ? playYouTube(video, autoplay) : playDirect(video);
+    byId("player-popup").hidden = !supportsPopup(media);
+    byId("player-frame").append(media);
+    if (media instanceof HTMLVideoElement) media.controls = watchMinimized;
+    playback.attach(media, automatic || Boolean(continuation));
+  }
   watchRoute.tab = continuation?.tab || tab;
   watchNext.open(video, watchData.open(video), films, continuation, watchRoute.tab);
   render();
   saveNavigation();
-  window.scrollTo({ top: 0 });
-  byId("player-title").focus({ preventScroll: true });
+  if (!watchMinimized) {
+    window.scrollTo({ top: 0 });
+    if (!document.hidden) byId("player-title").focus({ preventScroll: true });
+  }
+  if (automatic && video.kind === "youtube") {
+    byId("player-popup").hidden = true;
+    pendingAutoNext = mountPlayer;
+    if (document.hidden) showPlayerStatus("Video kế tiếp sẽ phát khi bạn quay lại tab.");
+    waitForVisiblePlayer();
+  } else mountPlayer();
 }
 
 function updateWatchAuthor(video, channel) {
@@ -687,7 +719,8 @@ function updateWatchVideo(video) {
   const link = byId("watch-video-link");
   if (video.kind === "youtube") {
     link.href = `https://www.youtube.com/watch?v=${video.videoId}`;
-    link.textContent = link.href;
+    byId("watch-video-link-full").textContent = link.href;
+    byId("watch-video-link-short").textContent = `youtu.be/${video.videoId}`;
   }
   byId("player-shell").classList.toggle("player-portrait", Boolean(video.isShort));
   byId("player-title").textContent = video.title;
@@ -708,9 +741,16 @@ function updateWatchVideo(video) {
   const toggle = byId("description-toggle");
   toggle.hidden = !long;
   description.classList.toggle("description-collapsed", long && toggle.getAttribute("aria-expanded") !== "true");
-  byId("player-details-title").textContent = [
-    video.views != null ? `${number.format(video.views)} lượt xem` : "", video.date
-  ].filter(Boolean).join(" · ") || "Mô tả video";
+  const detailsTitle = byId("player-details-title");
+  const views = video.views == null ? "" : `${number.format(video.views)} lượt xem`;
+  const published = Date.parse(video.publishedAt);
+  detailsTitle.textContent = views;
+  if (Number.isFinite(published)) {
+    const time = element("time", "", `${publishTime.format(published)} – ${publishDate.format(published)}`);
+    time.dateTime = new Date(published).toISOString();
+    detailsTitle.append(views ? " · " : "", time);
+  } else if (video.date) detailsTitle.append(views ? " · " : "", video.date);
+  if (!detailsTitle.textContent) detailsTitle.textContent = "Mô tả video";
   const likes = byId("player-likes");
   likes.hidden = video.likes == null;
   likes.textContent = video.likes == null ? "" : `${number.format(video.likes)} lượt thích`;
@@ -720,7 +760,7 @@ function updateWatchVideo(video) {
 
 function setDescriptionExpanded(expanded) {
   const toggle = byId("description-toggle");
-  toggle.textContent = expanded ? "Thu gọn" : "Xem thêm";
+  byId("description-toggle-label").textContent = expanded ? "Ẩn bớt" : "Xem thêm";
   toggle.setAttribute("aria-expanded", String(expanded));
   byId("player-description").classList.toggle("description-collapsed", !expanded && !toggle.hidden);
 }
@@ -740,14 +780,14 @@ function renderWatchActions(video) {
 function openChannel(video) {
   if (!video?.channelId) return;
   if (view === "channel" && displayedChannel?.channelId === video.channelId) {
-    leaveWatch();
+    browseFromWatch(() => { render(); saveNavigation(); });
     return;
   }
   channelBack = {
-    view, video: activeVideo, scroll: window.scrollY, query: search.value,
+    view, video: watchMinimized ? null : activeVideo, scroll: window.scrollY, query: search.value,
     channel: view === "channel" ? displayedChannel : null, previous: view === "channel" ? channelBack : null
   };
-  leaveWatch(() => {
+  browseFromWatch(() => {
     view = "channel";
     displayedChannel = { channelId: video.channelId, author: video.author };
     closeSuggestions();
@@ -770,7 +810,11 @@ function backFromChannel() {
   render();
   if (displayedChannel) channelPage.open(displayedChannel.channelId, displayedChannel.author, displayedChannel.selection);
   saveNavigation();
-  if (previous.video) { openVideo(previous.video); return; }
+  if (previous.video) {
+    if (previous.video.id === activeVideo?.id) expandWatch();
+    else openVideo(previous.video);
+    return;
+  }
   window.scrollTo({ top: previous.scroll });
   byId(view === "channel" ? "channel-title" : "section-title").focus({ preventScroll: true });
   ensureFeed();
@@ -779,8 +823,8 @@ function backFromChannel() {
 function makeNextRow(video) {
   const row = element("article", video.isShort ? "next-row next-portrait" : "next-row");
   function choose() {
-    const continuation = autoNext ? watchNext.next(video.id)?.continuation : null;
-    openVideo(video, continuation);
+    const continuation = watchNext.next(video.id)?.continuation;
+    openVideo(video, autoNext || continuation?.tab === "all" ? continuation : null);
   }
   const button = element("button", "next-play");
   button.type = "button";
@@ -827,6 +871,7 @@ function hideWatch(restorePosition) {
   saveProgress();
   clearPlayer();
   activeVideo = null;
+  watchMinimized = false;
   watchRoute = null;
   byId("shell").classList.remove("watch-rail-open");
   render();
@@ -842,11 +887,11 @@ function leaveWatch(then = null) {
     then?.();
     return;
   }
-  if (watchRoute?.stacked) {
+  if (watchRoute?.depth > 0) {
     afterWatch = then;
     if (!closingWatch) {
       closingWatch = true;
-      history.back();
+      history.go(then ? -watchRoute.depth : -1);
     }
     return;
   }
@@ -855,15 +900,52 @@ function leaveWatch(then = null) {
   then?.();
 }
 
+const miniPlayerKey = "khaiyoutube.mini-player";
+const miniToggle = byId("mini-player-toggle");
+let miniEnabled = readStored(miniPlayerKey) !== "false";
+miniToggle.setAttribute("aria-checked", String(miniEnabled));
+miniToggle.addEventListener("click", () => {
+  miniEnabled = !miniEnabled;
+  miniToggle.setAttribute("aria-checked", String(miniEnabled));
+  try { localStorage.setItem(miniPlayerKey, String(miniEnabled)); } catch {}
+});
+
+function browseFromWatch(navigate) {
+  if (!miniEnabled) {
+    leaveWatch(navigate);
+    return;
+  }
+  if (activeVideo && !watchMinimized) {
+    playback.exitExpanded();
+    watchMinimized = true;
+  }
+  navigate();
+}
+
+function expandWatch() {
+  watchMinimized = false;
+  render();
+  saveNavigation();
+  window.scrollTo({ top: 0 });
+  byId("player-title").focus({ preventScroll: true });
+}
+
+byId("mini-player-expand").addEventListener("click", expandWatch);
+byId("mini-player-close").addEventListener("click", () => {
+  hideWatch(false);
+  saveNavigation();
+  byId(view === "settings" ? "settings-title" : view === "channel" ? "channel-title" : "section-title").focus({ preventScroll: true });
+});
+
 window.addEventListener("popstate", event => {
   closingWatch = false;
   const callback = afterWatch;
   afterWatch = null;
-  hideWatch(!callback);
-  if (event.state?.khaiRoute?.watch) {
+  if (!callback && event.state?.khaiRoute?.watch) {
     restoreNavigation(event.state.khaiRoute);
     return;
   }
+  hideWatch(!callback);
   callback?.();
 });
 window.addEventListener("pagehide", saveProgress);
@@ -931,14 +1013,14 @@ byId("open-api-settings").addEventListener("click", () => setView("settings"));
 byId("settings-account").addEventListener("click", () => byId("account-button").click());
 function updateNavigationButton() {
   const shell = byId("shell");
-  const expanded = activeVideo ? shell.classList.contains("watch-rail-open") : !shell.classList.contains("compact");
+  const expanded = activeVideo && !watchMinimized ? shell.classList.contains("watch-rail-open") : !shell.classList.contains("compact");
   const button = byId("menu-button");
   button.setAttribute("aria-expanded", String(expanded));
   button.setAttribute("aria-label", expanded ? "Thu gọn thanh điều hướng" : "Mở rộng thanh điều hướng");
 }
 
 byId("menu-button").addEventListener("click", () => {
-  byId("shell").classList.toggle(activeVideo ? "watch-rail-open" : "compact");
+  byId("shell").classList.toggle(activeVideo && !watchMinimized ? "watch-rail-open" : "compact");
   updateNavigationButton();
 });
 document.querySelectorAll("[data-topic]").forEach(button => button.addEventListener("click", () => selectTopic(button)));
@@ -966,7 +1048,7 @@ byId("search-form").addEventListener("submit", event => {
     openVideo(video);
     return;
   }
-  leaveWatch(() => {
+  browseFromWatch(() => {
     if (view !== "shorts") {
       if (view === "channel") {
         channelPage.close();
@@ -992,9 +1074,10 @@ window.khaiBack = () => {
   const dialog = document.querySelector("dialog[open]");
   if (dialog) { dialog.close(); return true; }
   if (playback.exitExpanded()) return true;
-  if (activeVideo) { leaveWatch(); return true; }
+  if (activeVideo && !watchMinimized) { leaveWatch(); return true; }
   if (view === "channel") { backFromChannel(); return true; }
   if (view !== "home" || search.value) { setView("home"); return true; }
+  if (watchMinimized) { byId("mini-player-close").click(); return true; }
   return false;
 };
 
@@ -1008,16 +1091,23 @@ const autoNextKey = "khaiyoutube.autoplay-next";
 let autoNext = false;
 try { autoNext = localStorage.getItem(autoNextKey) === "true"; } catch {}
 const autoNextControls = document.querySelectorAll("[data-autoplay-next]");
-let pendingAutoNext = false;
+let pendingAutoNext = null;
 const autoplayObserver = new IntersectionObserver(([entry]) => {
   if (!pendingAutoNext || document.hidden || entry.intersectionRatio <= 0.5) return;
-  cancelAutoNext();
-  playNextVideo();
+  mountPendingPlayer(true);
 }, { threshold: 0.500001 });
 
 function cancelAutoNext() {
-  pendingAutoNext = false;
+  pendingAutoNext = null;
   autoplayObserver.disconnect();
+}
+
+function mountPendingPlayer(autoplay) {
+  const mount = pendingAutoNext;
+  cancelAutoNext();
+  if (!mount) return;
+  showPlayerStatus("");
+  mount(autoplay);
 }
 
 function waitForVisiblePlayer() {
@@ -1032,27 +1122,24 @@ function updateAutoNext() {
 }
 autoNextControls.forEach(button => button.addEventListener("click", () => {
   autoNext = !autoNext;
-  if (!autoNext) cancelAutoNext();
+  if (!autoNext) mountPendingPlayer(false);
   try { localStorage.setItem(autoNextKey, String(autoNext)); } catch {}
   updateAutoNext();
 }));
 updateAutoNext();
 
-function playNextVideo() {
+function playNextVideo(automatic = false) {
   if (!activeVideo || closingWatch) return;
   const next = watchNext.next();
-  if (next) openVideo(next.video, next.continuation);
+  if (next) openVideo(next.video, next.continuation, automatic);
   else showPlayerStatus("Đã đến cuối danh sách xem tiếp.");
 }
 
-byId("player-next-video").addEventListener("click", playNextVideo);
+byId("player-next-video").addEventListener("click", () => playNextVideo());
 const playback = setupPlayback(showPlayerStatus, () => {
   if (!autoNext || !activeVideo || closingWatch) return;
-  if (activeVideo.kind === "youtube") {
-    pendingAutoNext = true;
-    waitForVisiblePlayer();
-  } else if (!document.hidden || document.documentElement.classList.contains("native-pip")) {
-    playNextVideo();
+  if (activeVideo.kind === "youtube" || !document.hidden || document.documentElement.classList.contains("native-pip")) {
+    playNextVideo(true);
   }
 });
 
