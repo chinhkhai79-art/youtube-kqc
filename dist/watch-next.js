@@ -1,7 +1,8 @@
 import { getChannelUploads, getUploadsPlaylists, getYouTubeVideos, hasYoutubeAccess, withVideoStats } from "./youtube.js";
 
 const stopWords = new Set("cach cua cho cung bang nhung mot cac va tren trong voi khi nay noi dung video clip tap phan full official the and from with this that your you".split(" "));
-const recentUploadAge = 7 * 24 * 60 * 60 * 1000;
+const dayLength = 86400000;
+const recentUploadAge = 7 * dayLength;
 const allPageSize = 12;
 
 function key(text) {
@@ -58,6 +59,10 @@ function mixChannels(items, video) {
     groups.delete(video.channelId);
     groups.set(video.channelId, owner);
   }
+  return interleave(groups);
+}
+
+function interleave(groups) {
   const mixed = [];
   while (groups.size) {
     for (const [id, group] of groups) {
@@ -74,33 +79,34 @@ function merge(items, currentId) {
   return [...unique.values()];
 }
 
-function personalInterests(library) {
-  const watched = Object.values(library.history).sort((a, b) => b.at - a.at).slice(0, 15);
-  const saved = Object.values(library.saved).sort((a, b) => b.at - a.at).slice(0, 15);
-  const categories = new Map();
-  const channels = new Map();
-  for (const { video } of [...watched, ...saved]) {
-    const reaction = library.reactions[video.id];
-    if (reaction === "dislike") continue;
-    const weight = reaction === "like" ? 3 : 1;
-    if (video.categoryId) categories.set(video.categoryId, (categories.get(video.categoryId) || 0) + weight);
-    if (video.channelId) channels.set(video.channelId, (channels.get(video.channelId) || 0) + weight);
-  }
-  return { categories, channels };
-}
-
-function personalVideos(items, library) {
-  const { categories, channels } = personalInterests(library);
+function personalVideos(items, video, library, randomOrder) {
   const now = Date.now();
-  const score = video => (library.followed[video.channelId] ? 4 : 0) +
-    (categories.get(video.categoryId) || 0) + (channels.get(video.channelId) || 0);
-  return items.filter(video => !library.history[video.id] && library.reactions[video.id] !== "dislike")
-    .map(video => {
-      const published = Date.parse(video.publishedAt);
-      const recent = library.followed[video.channelId] && published <= now && published >= now - recentUploadAge;
-      return { video, published: recent ? published : 0, score: score(video) };
-    })
-    .sort((a, b) => b.published - a.published || b.score - a.score).map(entry => entry.video);
+  const followed = [];
+  const tiers = [[], [], [], []];
+  for (const item of items) {
+    if (library.history[item.id] || library.reactions[item.id] === "dislike") continue;
+    const age = now - Date.parse(item.publishedAt);
+    if (library.followed[item.channelId] && age >= 0 && age <= recentUploadAge) {
+      followed.push(item);
+      continue;
+    }
+    const tier = age >= 0 ? [dayLength, 3 * dayLength, recentUploadAge].findIndex(limit => age <= limit) : -1;
+    const bucket = tier === -1 ? tiers.at(-1) : tiers[tier];
+    if (!randomOrder.has(item.id)) randomOrder.set(item.id, Math.random());
+    bucket.push(item);
+  }
+  followed.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+  const recommended = tiers.flatMap(itemsInTier => {
+    const topics = new Map();
+    itemsInTier.sort((a, b) => randomOrder.get(a.id) - randomOrder.get(b.id));
+    for (const item of mixChannels(itemsInTier, video)) {
+      const id = item.categoryId || "";
+      if (!topics.has(id)) topics.set(id, []);
+      topics.get(id).push(item);
+    }
+    return interleave(topics);
+  });
+  return [...followed.slice(0, 3), ...recommended, ...followed.slice(3)];
 }
 
 function landscapeFirst(items) {
@@ -132,9 +138,12 @@ async function discoveryPage(feed, signal) {
     feed.next = "";
   }
   if (feed.mode === "recent") {
-    feed.since ||= new Date(Date.now() - 30 * 86400000).toISOString();
+    const allTopics = !feed.categoryId;
+    feed.since ||= new Date(Date.now() - (allTopics ? recentUploadAge : 30 * dayLength)).toISOString();
     try {
-      const result = await getYouTubeVideos("", feed.next, signal, { ...category, order: "viewCount", publishedAfter: feed.since });
+      const result = await getYouTubeVideos("", feed.next, signal, {
+        ...category, order: allTopics ? "date" : "viewCount", includeCategory: allTopics, publishedAfter: feed.since
+      });
       if (result.items.length || result.next) return result;
     } catch (error) {
       if (!["quota", "unavailable"].includes(error.code)) throw error;
@@ -181,8 +190,8 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
           const published = Date.parse(item.publishedAt);
           return published <= now && published >= now - recentUploadAge;
         });
-      const candidates = merge([...recent, ...personal.items, ...channel.items, ...all.items, ...getCandidateVideos(true)], video.id);
-      return distinctTitles(landscapeFirst(personalVideos(candidates, library)), video).slice(0, 15);
+      const candidates = merge([...recent, ...personal.items, ...getCandidateVideos(true), ...all.items, ...channel.items], video.id);
+      return distinctTitles(landscapeFirst(personalVideos(candidates, video, library, personal.randomOrder)), video).slice(0, 15);
     }
     const suggestions = watch[watch.tab];
     return suggestions.quota && !suggestions.items.length ? quotaSuggestions(watch) : landscapeFirst(suggestions.items);
@@ -246,12 +255,10 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
     feed.error = "";
     render();
     try {
-      const details = await watch.source?.details;
+      const details = feed === watch.all ? await watch.source?.details : null;
       if (current !== watch) return;
       if (!feed.mode) {
-        const preferences = feed === watch.personal ? [...personalInterests(getLibrary()).categories] : [];
-        preferences.sort((a, b) => b[1] - a[1]);
-        feed.categoryId = preferences[0]?.[0] || details?.categoryId || watch.video.categoryId || "";
+        feed.categoryId = details?.categoryId || watch.video.categoryId || "";
         feed.mode = feed.categoryId ? "chart" : "popular";
       } else if (append && !retry && !feed.next) {
         feed.mode = feed.mode === "chart" ? "recent" : "popular";
@@ -476,7 +483,7 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
           since: previous?.since, next: previous?.next || "",
           excluded: new Set(previous?.excluded), excludedTitles: new Set(previous?.excludedTitles)
         },
-        personal: { items: [], loading: false, loaded: false, error: "", next: "" },
+        personal: { items: [], loading: false, loaded: false, error: "", next: "", mode: "recent", randomOrder: new Map() },
         related: { items: [], loading: false, loaded: false, error: "", next: "" },
         channel: { items: [], loading: false, loaded: false, error: "", next: "" }
       };

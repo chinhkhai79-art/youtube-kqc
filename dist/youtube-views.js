@@ -46,7 +46,6 @@ export function setupWatchData(updateVideo, updateChannel, openChannel) {
   const more = byId("comment-more");
   const sheet = byId("watch-comments");
   const chat = byId("live-chat");
-  const chatTitle = byId("live-chat-title");
   const chatBody = byId("live-chat-body");
   const chatToggle = byId("live-chat-toggle");
   const chatMessages = byId("live-chat-messages");
@@ -56,11 +55,6 @@ export function setupWatchData(updateVideo, updateChannel, openChannel) {
     const live = Boolean(video.isLive);
     sheet.hidden = live;
     chat.hidden = !live;
-    byId("watch-discussion-title").textContent = live ? "Trò chuyện trực tiếp" : "Thảo luận";
-    byId("watch-discussion-description").textContent = live ? "Đọc tin nhắn công khai trong buổi phát." :
-      "Xem bình luận và phản hồi công khai của video này.";
-    byId("jump-to-comments").hidden = live;
-    byId("jump-to-live-chat").hidden = !live;
     if (live) byId("live-chat-source").href = `https://www.youtube.com/watch?v=${video.videoId}`;
   }
 
@@ -133,11 +127,6 @@ export function setupWatchData(updateVideo, updateChannel, openChannel) {
   }
 
   chatToggle.addEventListener("click", () => setChatExpanded(chatBody.hidden));
-  byId("jump-to-live-chat").addEventListener("click", () => {
-    setChatExpanded(true);
-    chatTitle.focus({ preventScroll: true });
-    chatTitle.scrollIntoView({ block: "start" });
-  });
   document.addEventListener("visibilitychange", scheduleChat);
 
   function renderComment(item, sessionSignal) {
@@ -162,7 +151,7 @@ export function setupWatchData(updateVideo, updateChannel, openChannel) {
     if (item.likes > 0) body.append(node("small", `${number.format(item.likes)} lượt thích`));
     if (item.replies > 0) {
       const replies = node("div", "", "comment-replies");
-      const show = node("button", `${number.format(item.replies)} phản hồi`, "button subtle");
+      const show = node("button", `${number.format(item.replies)} phản hồi`, "button subtle comment-reply-button");
       show.type = "button";
       let next = "";
       show.addEventListener("click", async () => {
