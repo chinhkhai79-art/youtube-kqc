@@ -141,7 +141,7 @@ function normalize(item) {
     date: Number.isFinite(published.getTime()) ? new Intl.DateTimeFormat("vi-VN").format(published) : "",
     publishedAt: entry.publishedAt,
     duration: durationSeconds(item.contentDetails?.duration), source: `https://www.youtube.com/watch?v=${id}`,
-    channelId: entry.channelId, views: item.statistics?.viewCount, likes: item.statistics?.likeCount,
+    channelId: entry.channelId, categoryId: entry.categoryId, views: item.statistics?.viewCount, likes: item.statistics?.likeCount,
     commentCount: item.statistics?.commentCount, isLive: entry.liveBroadcastContent === "live",
     liveChatId: item.liveStreamingDetails?.activeLiveChatId,
     isShort: /(?:^|[^\p{L}\p{N}])#shorts\b/iu.test(entry.title) ||
@@ -235,7 +235,7 @@ async function requestWithNextKey(endpoint, params, signal) {
 }
 
 export async function getYouTubeVideos(query, pageToken, signal, options = {}) {
-  const searching = Boolean(query || options.short || options.live || options.channelId);
+  const searching = Boolean(query || options.short || options.live || options.channelId || options.order);
   const params = searching ? { part: "snippet", type: "video", videoEmbeddable: "true", relevanceLanguage: "vi" } :
     { part: "snippet,contentDetails,statistics", chart: "mostPopular" };
   if (query) params.q = query;
@@ -254,7 +254,10 @@ export async function getYouTubeVideos(query, pageToken, signal, options = {}) {
   Object.assign(params, { regionCode: "VN", maxResults: String(options.maxResults || 24) });
   if (pageToken) params.pageToken = pageToken;
   const data = await requestWithNextKey(searching ? "search" : "videos", params, signal);
-  const items = data.items.map(normalize).filter(Boolean);
+  const items = data.items.map(normalize).filter(Boolean).map(video => {
+    if (!video.categoryId && options.categoryId) video.categoryId = options.categoryId;
+    return video;
+  });
   return { items: searching ? await withVideoStats(items, signal) : items, next: data.nextPageToken || "" };
 }
 

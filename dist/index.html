@@ -160,12 +160,12 @@
             </div>
             <p id="player-status" class="form-status" role="status" hidden></p>
             <h1 id="player-title" tabindex="-1"></h1>
-            <div class="watch-meta">
-              <div class="watch-channel-actions">
-                <button type="button" id="player-author" class="watch-author"></button>
-                <button type="button" class="button subtle" id="player-follow" aria-pressed="false" title="Theo dõi kênh trong Khai-Youtube" hidden>Theo dõi</button>
-              </div>
-              <div class="watch-action-area">
+            <div class="watch-meta-area">
+              <div class="watch-meta">
+                <div class="watch-channel-actions">
+                  <button type="button" id="player-author" class="watch-author"></button>
+                  <button type="button" class="button subtle" id="player-follow" aria-pressed="false" title="Theo dõi kênh trong Khai-Youtube" hidden>Theo dõi</button>
+                </div>
                 <div class="watch-actions">
                   <button type="button" class="button subtle" id="player-popup" hidden><span data-icon="popup"></span><span>Cửa sổ nổi</span></button>
                   <button type="button" class="button subtle" id="player-background" hidden>Phát khi khóa màn hình</button>
@@ -178,12 +178,12 @@
                   <button type="button" class="button subtle" id="player-share" title="Chia sẻ" hidden><span data-icon="share"></span><span class="watch-action-label">Chia sẻ</span></button>
                   <button type="button" class="button subtle" id="player-save" aria-pressed="false"><span data-icon="bookmark"></span><span class="watch-action-label">Lưu video</span></button>
                 </div>
-                <p class="watch-likes" id="player-likes" hidden></p>
               </div>
             </div>
             <div class="watch-info-grid">
               <section class="player-details" id="player-details" aria-labelledby="player-details-title">
                 <h2 id="player-details-title">Mô tả video</h2>
+                <p class="watch-likes" id="player-likes" hidden></p>
                 <p id="player-description"></p>
                 <button type="button" class="button description-toggle" id="description-toggle" aria-controls="player-description" aria-expanded="false" hidden><span id="description-toggle-label">Xem thêm</span><span data-icon="chevronDown"></span></button>
                 <p id="player-notice" class="dialog-note" hidden>Video phát bằng trình nhúng chính thức của YouTube. Một số video bị giới hạn nhúng hoặc có quảng cáo.</p>

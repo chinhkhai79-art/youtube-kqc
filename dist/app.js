@@ -576,6 +576,7 @@ function parseLink(value) {
       isShort: segments[0] === "shorts" || Boolean(remembered?.isShort),
       title: remembered?.title || `Video YouTube · ${videoId}`,
       author: remembered?.author || "YouTube", image: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      categoryId: remembered?.categoryId,
       source: `https://www.youtube.com/watch?v=${videoId}${seconds > 0 ? `&t=${seconds}s` : ""}`
     };
   }
@@ -650,7 +651,12 @@ function openVideo(video, continuation = null, automatic = false) {
 
 function showVideo(video, continuation = null, tab = "related", automatic = false) {
   if (backgroundSource) stopBackground(false);
-  clearPlayer();
+  const reuseYouTube = Boolean(continuation) && video.kind === "youtube" && playback.canLoadYouTube();
+  if (reuseYouTube) {
+    cancelAutoNext();
+    watchNext.close();
+    watchData.close();
+  } else clearPlayer();
   activeVideo = video;
   byId("watch-back").setAttribute("aria-label", watchRoute.previousVideo ? "Quay lại video trước" : "Quay lại danh sách");
   setDescriptionExpanded(false);
@@ -682,6 +688,12 @@ function showVideo(video, continuation = null, tab = "related", automatic = fals
   byId("player-stop-background").hidden = !window.KhaiMedia || !backgroundPlaying;
   setSaveButton(byId("player-save"), Boolean(library.saved[video.id]), video.title);
   function mountPlayer(autoplay = true) {
+    if (reuseYouTube) {
+      byId("player-frame").querySelector("iframe").title = `Trình phát YouTube — ${video.title}`;
+      playback.loadYouTube(video.videoId, video.start || 0, autoplay && !document.hidden);
+      recordView(video);
+      return;
+    }
     const media = video.kind === "youtube" ? playYouTube(video, autoplay) : playDirect(video);
     byId("player-popup").hidden = !supportsPopup(media);
     byId("player-frame").append(media);
@@ -698,6 +710,7 @@ function showVideo(video, continuation = null, tab = "related", automatic = fals
   }
   if (automatic && video.kind === "youtube") {
     byId("player-popup").hidden = true;
+    byId("player-toggle").disabled = false;
     pendingAutoNext = mountPlayer;
     if (document.hidden) showPlayerStatus("Video kế tiếp sẽ phát khi bạn quay lại tab.");
     waitForVisiblePlayer();
@@ -1116,6 +1129,11 @@ function waitForVisiblePlayer() {
 }
 
 document.addEventListener("visibilitychange", waitForVisiblePlayer);
+byId("player-toggle").addEventListener("click", event => {
+  if (!pendingAutoNext) return;
+  event.stopImmediatePropagation();
+  mountPendingPlayer(true);
+}, { capture: true });
 
 function updateAutoNext() {
   autoNextControls.forEach(button => button.setAttribute("aria-checked", String(autoNext)));
@@ -1128,9 +1146,22 @@ autoNextControls.forEach(button => button.addEventListener("click", () => {
 }));
 updateAutoNext();
 
-function playNextVideo(automatic = false) {
+let advancingVideo = null;
+async function playNextVideo(automatic = false) {
   if (!activeVideo || closingWatch) return;
-  const next = watchNext.next();
+  const video = activeVideo;
+  if (advancingVideo === video) return;
+  let next = watchNext.next();
+  if (!next) {
+    advancingVideo = video;
+    showPlayerStatus("Đang tìm video kế tiếp…");
+    try {
+      next = await watchNext.fetchNext();
+    } finally {
+      if (advancingVideo === video) advancingVideo = null;
+    }
+    if (activeVideo !== video || closingWatch || (automatic && !autoNext)) return;
+  }
   if (next) openVideo(next.video, next.continuation, automatic);
   else showPlayerStatus("Đã đến cuối danh sách xem tiếp.");
 }
@@ -1223,9 +1254,13 @@ const enterKeySettings = setupYoutubeSettings(() => {
 const watchData = setupWatchData((video, details) => {
   if (video !== activeVideo) return;
   Object.assign(video, details, { start: video.start, isShort: video.isShort || details.isShort });
+  if (library.history[video.id]?.video === video) writeLibrary();
   updateWatchVideo(video);
 }, (video, channel) => { if (video === activeVideo) updateWatchAuthor(video, channel); }, openChannel);
-const watchNext = setupWatchNext(makeNextRow, () => library, () => [...youtube.items, ...shortShelf.items], tab => {
+const watchNext = setupWatchNext(makeNextRow, () => library, discovery => [
+  ...(!discovery || (youtube.mode === "home" && !youtube.query && !youtube.live) ? youtube.items : []),
+  ...shortShelf.items
+], tab => {
   watchRoute.tab = tab;
   saveNavigation();
 });

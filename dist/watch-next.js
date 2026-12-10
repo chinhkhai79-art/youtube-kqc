@@ -30,21 +30,11 @@ export function relatedQuery(video) {
   return tag && heading.split(/\s+/u).length > 9 ? tag : Array.from(phrase).slice(0, 100).join("");
 }
 
-function crossChannelQuery(video) {
-  const query = relatedQuery(video);
-  if (!query) return "";
-  const author = key(video.author || "").replace(/\s+(?:official|chinh thuc)$/u, "").trim();
-  const title = (video.title || query).split(/\s*[|｜]\s*|\s+[–—-]\s+/u)
-    .map(part => part.trim()).find(part => part && key(part) !== author) || query;
-  const titleWords = topicWords(title);
-  const authorWords = topicWords(author);
-  const topic = (video.tags || []).find(tag => {
-    const words = topicWords(tag);
-    return words.size >= 2 && words.size <= 4 && tag.length <= 48 &&
-      [...words].every(word => titleWords.has(word)) && [...words].some(word => !authorWords.has(word));
-  });
-  const terms = title.replace(/#[\p{L}\p{N}_]+/gu, " ").trim().split(/\s+/u);
-  return topic || terms.slice(0, 6).join(" ").slice(0, 100) || query;
+function titleGroup(video) {
+  const [heading] = key(video.title || "").replace(/\[[^\]]*\]/gu, " ").split(/[|｜(]|\s+[–—-]\s+/u);
+  const words = heading.match(/[a-z0-9]+/g) || [];
+  const group = words.slice(0, 4).join(" ");
+  return words.length >= 2 && group.length >= 9 ? group : "";
 }
 
 function shuffle(items) {
@@ -84,15 +74,26 @@ function merge(items, currentId) {
   return [...unique.values()];
 }
 
-function personalVideos(items, library) {
+function personalInterests(library) {
   const watched = Object.values(library.history).sort((a, b) => b.at - a.at).slice(0, 15);
   const saved = Object.values(library.saved).sort((a, b) => b.at - a.at).slice(0, 15);
-  const liked = [...watched, ...saved].filter(entry => library.reactions[entry.video.id] === "like");
-  const favorites = topicWords(liked.map(entry => entry.video.title).join(" "));
-  const interests = topicWords([...saved, ...watched].map(entry => entry.video.title).join(" "));
+  const categories = new Map();
+  const channels = new Map();
+  for (const { video } of [...watched, ...saved]) {
+    const reaction = library.reactions[video.id];
+    if (reaction === "dislike") continue;
+    const weight = reaction === "like" ? 3 : 1;
+    if (video.categoryId) categories.set(video.categoryId, (categories.get(video.categoryId) || 0) + weight);
+    if (video.channelId) channels.set(video.channelId, (channels.get(video.channelId) || 0) + weight);
+  }
+  return { categories, channels };
+}
+
+function personalVideos(items, library) {
+  const { categories, channels } = personalInterests(library);
   const now = Date.now();
   const score = video => (library.followed[video.channelId] ? 4 : 0) +
-    [...topicWords(video.title)].reduce((total, word) => total + (favorites.has(word) ? 3 : interests.has(word) ? 1 : 0), 0);
+    (categories.get(video.categoryId) || 0) + (channels.get(video.channelId) || 0);
   return items.filter(video => !library.history[video.id] && library.reactions[video.id] !== "dislike")
     .map(video => {
       const published = Date.parse(video.publishedAt);
@@ -104,6 +105,44 @@ function personalVideos(items, library) {
 
 function landscapeFirst(items) {
   return items.filter(item => !item.isShort).concat(items.filter(item => item.isShort));
+}
+
+function distinctTitles(items, video, excludedTitles = []) {
+  const seen = new Set(excludedTitles);
+  seen.add(titleGroup(video));
+  return items.filter(item => {
+    const group = titleGroup(item);
+    if (!group) return true;
+    if (seen.has(group)) return false;
+    seen.add(group);
+    return true;
+  });
+}
+
+async function discoveryPage(feed, signal) {
+  const category = { categoryId: feed.categoryId, maxResults: 50 };
+  if (feed.mode === "chart") {
+    try {
+      const result = await getYouTubeVideos("", feed.next, signal, category);
+      if (result.items.length || result.next) return result;
+    } catch (error) {
+      if (error.code !== "unavailable") throw error;
+    }
+    feed.mode = "recent";
+    feed.next = "";
+  }
+  if (feed.mode === "recent") {
+    feed.since ||= new Date(Date.now() - 30 * 86400000).toISOString();
+    try {
+      const result = await getYouTubeVideos("", feed.next, signal, { ...category, order: "viewCount", publishedAfter: feed.since });
+      if (result.items.length || result.next) return result;
+    } catch (error) {
+      if (!["quota", "unavailable"].includes(error.code)) throw error;
+    }
+    feed.mode = "popular";
+    feed.next = "";
+  }
+  return getYouTubeVideos("", feed.next, signal, { maxResults: 50 });
 }
 
 export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabChange = () => {}) {
@@ -122,19 +161,19 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
     const related = getCandidateVideos().filter(item => item.kind === "youtube" &&
       [...topicWords(item.title)].some(word => words.has(word)));
     const items = merge([...related, ...watch.channel.items], watch.video.id);
-    return watch.tab === "all" ? mixChannels(items, watch.video) : landscapeFirst(items).slice(0, 30);
+    return landscapeFirst(items).slice(0, 30);
   }
 
   function visibleItems(watch) {
     if (watch.tab === "all") {
       const all = watch.all;
-      const items = all.quota ? merge([...all.items, ...quotaSuggestions(watch)], watch.video.id) : all.items;
-      return landscapeFirst(items.filter(item => !all.excluded.has(item.id)));
+      const items = landscapeFirst(all.items.filter(item => !all.excluded.has(item.id)));
+      return distinctTitles(items, watch.video, all.excludedTitles);
     }
     if (watch.queue?.tab === watch.tab) return landscapeFirst(watch.queue.items);
     if (watch.tab === "local") return watch.local;
     if (watch.tab === "personal") {
-      const { related, channel, all, video } = watch;
+      const { personal, channel, all, video } = watch;
       const library = getLibrary();
       const now = Date.now();
       const recent = Object.keys(library.followed).filter(id => library.followed[id])
@@ -142,8 +181,8 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
           const published = Date.parse(item.publishedAt);
           return published <= now && published >= now - recentUploadAge;
         });
-      const candidates = merge([...recent, ...related.items, ...channel.items, ...all.items, ...getCandidateVideos()], video.id);
-      return landscapeFirst(personalVideos(candidates, library)).slice(0, 15);
+      const candidates = merge([...recent, ...personal.items, ...channel.items, ...all.items, ...getCandidateVideos(true)], video.id);
+      return distinctTitles(landscapeFirst(personalVideos(candidates, library)), video).slice(0, 15);
     }
     const suggestions = watch[watch.tab];
     return suggestions.quota && !suggestions.items.length ? quotaSuggestions(watch) : landscapeFirst(suggestions.items);
@@ -151,7 +190,7 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
 
   function render() {
     if (!current) return;
-    const { tab, video, related, channel, all, queue } = current;
+    const { tab, video, related, channel, all, personal, queue } = current;
     const items = visibleItems(current);
     if (tab === "local") {
       container.hidden = !items.length && !queue;
@@ -161,18 +200,17 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
       return;
     }
     const carried = tab !== "all" && queue?.tab === tab;
-    const visibleData = tab === "channel" ? channel : tab === "all" ? all : related;
-    const loading = !carried && (visibleData.loading || (tab === "personal" && current.followedLoading) ||
-      (tab === "all" && all.quota && channel.loading));
+    const visibleData = tab === "channel" ? channel : tab === "all" ? all : tab === "personal" ? personal : related;
+    const loading = !carried && (visibleData.loading || (tab === "personal" && current.followedLoading));
     const error = !carried && visibleData.error;
-    const showingFallback = !carried && visibleData.quota && items.length && tab !== "personal";
+    const showingFallback = !carried && visibleData.quota && items.length && tab === "related";
     const hasKeys = hasYoutubeAccess();
     const empty = carried || (tab === "all" && queue?.tab === tab) ? "Đã đến cuối danh sách xem tiếp." : tab === "channel" ? "Chưa tìm thấy video công khai khác của kênh." :
       tab === "personal" ? "Chưa có thêm video theo lịch sử và danh sách đã lưu." :
-      "Chưa tìm thấy video cùng chủ đề.";
+      tab === "all" ? "Chưa có video đề xuất." : "Chưa tìm thấy video cùng chủ đề.";
     message.textContent = showingFallback ? "Đã hết lượt tìm kiếm. Đang hiển thị video từ kênh và gợi ý đã tải." :
       !items.length && loading ? "Đang tải video…" :
-      (items.length && tab === "personal" ? "" : error) ||
+      (items.length && (tab === "personal" || tab === "all") ? "" : error) ||
       (items.length ? "" : hasKeys || carried ? empty : "Thêm YouTube API key trong Cài đặt để tải video xem tiếp.");
     message.hidden = !message.textContent;
     const author = video.author && video.author !== "YouTube" ? `Của ${video.author}` : "Của chủ kênh";
@@ -190,16 +228,53 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
       rows.splice(portraitStart, 0, heading);
     }
     list.replaceChildren(...rows);
-    const canLoad = tab === "all" && all.quota ? !channel.loaded || Boolean(channel.next || channel.error) :
-      Boolean(visibleData.next || error);
+    const canLoad = Boolean(visibleData.next || error || (tab === "all" && all.mode && all.mode !== "popular"));
     more.hidden = carried || tab === "personal" || (!(tab === "all" && items.length > all.limit) && !(hasKeys && canLoad));
     more.disabled = loading;
-    more.textContent = loading ? "Đang tải…" : error && !(tab === "all" && all.quota) ? "Thử lại" :
+    more.textContent = loading ? "Đang tải…" : error && !(tab === "all" && items.length > all.limit) ? "Thử lại" :
       tab === "channel" ? "Tải thêm video của kênh" : "Xem thêm";
   }
 
-  async function loadSuggestions(watch, mixed = false, append = false) {
-    const suggestions = mixed ? watch.all : watch.related;
+  function loadDiscovery(watch, feed, append = false) {
+    if (feed.loading || (feed.loaded && !append)) return feed.loading;
+    feed.loading = Promise.resolve().then(() => requestDiscovery(watch, feed, append));
+    return feed.loading;
+  }
+
+  async function requestDiscovery(watch, feed, append) {
+    const retry = Boolean(feed.error);
+    feed.error = "";
+    render();
+    try {
+      const details = await watch.source?.details;
+      if (current !== watch) return;
+      if (!feed.mode) {
+        const preferences = feed === watch.personal ? [...personalInterests(getLibrary()).categories] : [];
+        preferences.sort((a, b) => b[1] - a[1]);
+        feed.categoryId = preferences[0]?.[0] || details?.categoryId || watch.video.categoryId || "";
+        feed.mode = feed.categoryId ? "chart" : "popular";
+      } else if (append && !retry && !feed.next) {
+        feed.mode = feed.mode === "chart" ? "recent" : "popular";
+      }
+      const result = await discoveryPage(feed, watch.controller.signal);
+      if (current !== watch) return;
+      const items = mixChannels(shuffle(result.items), watch.video);
+      feed.items = merge([...feed.items, ...items], watch.video.id);
+      feed.next = result.next;
+      feed.loaded = true;
+    } catch (error) {
+      if (current !== watch) return;
+      feed.error = error.message;
+      const cached = mixChannels(shuffle(getCandidateVideos(true)), watch.video);
+      feed.items = merge([...feed.items, ...cached], watch.video.id);
+    } finally {
+      feed.loading = false;
+      if (current === watch) render();
+    }
+  }
+
+  async function loadSuggestions(watch, append = false) {
+    const suggestions = watch.related;
     if (suggestions.loading || (suggestions.loaded && !append)) return;
     suggestions.loading = true;
     suggestions.error = "";
@@ -208,36 +283,17 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
       const details = await watch.source?.details;
       if (current !== watch) return;
       const video = details || watch.video;
-      const query = suggestions.query || (mixed ? crossChannelQuery(video) : relatedQuery(video));
+      const query = relatedQuery(video);
       if (query) {
-        suggestions.query = query;
         const result = await getYouTubeVideos(query, suggestions.next, watch.controller.signal, { maxResults: 30 });
-        let items = result.items;
         suggestions.next = result.next;
-        const broadQuery = query.split(/\s+/u).slice(0, 3).join(" ");
-        const channels = new Set(items.filter(item => item.id !== video.id && item.channelId).map(item => item.channelId));
-        if (mixed && !append && channels.size < 2 && broadQuery !== query) {
-          try {
-            const broader = await getYouTubeVideos(broadQuery, "", watch.controller.signal, { maxResults: 30 });
-            if (channels.size) items = merge([...items, ...broader.items], video.id);
-            else if (broader.items.some(item => item.id !== video.id)) {
-              items = broader.items;
-              suggestions.query = broadQuery;
-              suggestions.next = broader.next;
-            }
-          } catch {}
-        }
-        if (mixed) {
-          const previous = new Set(suggestions.items.map(item => item.id));
-          items = mixChannels(shuffle(items.filter(item => !previous.has(item.id))), video);
-        }
-        suggestions.items = merge([...suggestions.items, ...items], watch.video.id);
+        suggestions.items = merge([...suggestions.items, ...result.items], watch.video.id);
       }
       suggestions.loaded = true;
       suggestions.quota = false;
     } catch (error) {
       suggestions.error = error.message;
-      if (current === watch && error.code === "quota" && (mixed || !suggestions.items.length)) {
+      if (current === watch && error.code === "quota" && !suggestions.items.length) {
         suggestions.quota = true;
         await loadChannel(watch);
       }
@@ -324,9 +380,10 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
     current.tab = tab;
     if ((tab === "all" || current.queue?.tab !== tab) && hasYoutubeAccess()) {
       if (tab === "channel") loadChannel(current);
-      else if (tab === "all" || tab === "related") loadSuggestions(current, tab === "all");
+      else if (tab === "all") loadDiscovery(current, current.all);
+      else if (tab === "related") loadSuggestions(current);
       else if (tab === "personal") {
-        loadSuggestions(current);
+        loadDiscovery(current, current.personal);
         loadFollowed(current);
       }
     }
@@ -343,15 +400,14 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
     if (!watch) return;
     if (watch.tab === "all") {
       if (visibleItems(watch).length <= watch.all.limit) {
-        if (watch.all.quota) await loadChannel(watch, Boolean(watch.channel.next || watch.channel.error));
-        else await loadSuggestions(watch, true, true);
+        await loadDiscovery(watch, watch.all, true);
       }
       if (current !== watch) return;
       watch.all.limit += allPageSize;
       render();
     } else if (watch.queue?.tab !== watch.tab) {
       if (watch.tab === "channel") loadChannel(watch, Boolean(watch.channel.next));
-      else if (watch.tab === "related") loadSuggestions(watch, false, true);
+      else if (watch.tab === "related") loadSuggestions(watch, true);
     }
   });
 
@@ -367,15 +423,33 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
     if (index < 0 || !items[index]) return null;
     const continuation = { tab: current.tab, items: items.slice(index + 1) };
     if (current.tab === "all") {
-      const { query, next, quota, excluded } = current.all;
-      continuation.all = { query, next, quota, excluded: [...excluded, current.video.id, ...items.slice(0, index + 1).map(item => item.id)] };
+      const { mode, categoryId, next, since, excluded, excludedTitles } = current.all;
+      const skipped = [current.video, ...items.slice(0, index + 1)];
+      continuation.all = {
+        mode, categoryId, next, since,
+        excluded: [...excluded, ...skipped.map(item => item.id)],
+        excludedTitles: [...excludedTitles, ...skipped.map(titleGroup).filter(Boolean)]
+      };
     }
     return { video: items[index], continuation };
+  }
+
+  async function fetchNext() {
+    const watch = current;
+    if (watch?.tab !== "all" || !hasYoutubeAccess()) return null;
+    const { all } = watch;
+    if (all.loading) await all.loading;
+    if (current !== watch || watch.tab !== "all") return null;
+    const next = nextEntry();
+    if (next) return next;
+    if (all.next || all.error || all.mode !== "popular") await loadDiscovery(watch, all, true);
+    return current === watch && watch.tab === "all" ? nextEntry() : null;
   }
 
   return {
     close,
     next: nextEntry,
+    fetchNext,
     refresh() {
       if (current?.tab !== "personal") return;
       loadFollowed(current);
@@ -398,9 +472,11 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
         video, source, controller: new AbortController(), tab: tabs.some(button => button.dataset.nextTab === tab) ? tab : "related", queue: continuation,
         all: {
           items: previous ? continuation.items : [], loading: false, loaded: Boolean(previous),
-          error: "", limit: allPageSize, query: previous?.query || "", next: previous?.next || "",
-          quota: Boolean(previous?.quota), excluded: new Set(previous?.excluded)
+          error: "", limit: allPageSize, mode: previous?.mode, categoryId: previous?.categoryId,
+          since: previous?.since, next: previous?.next || "",
+          excluded: new Set(previous?.excluded), excludedTitles: new Set(previous?.excludedTitles)
         },
+        personal: { items: [], loading: false, loaded: false, error: "", next: "" },
         related: { items: [], loading: false, loaded: false, error: "", next: "" },
         channel: { items: [], loading: false, loaded: false, error: "", next: "" }
       };

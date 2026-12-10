@@ -142,10 +142,20 @@ export function setupPlayback(onError, onEnded) {
 
   function syncYouTubeState(active, yt, player, state = player.getPlayerState()) {
     if (source !== active) return;
+    if (active.loadingVideo) {
+      if (state !== yt.PlayerState.PLAYING && state !== yt.PlayerState.CUED) return;
+      const url = player.getVideoUrl();
+      if (!url || new URL(url).searchParams.get("v") !== active.loadingVideo) return;
+      active.loadingVideo = "";
+    }
     if (state === yt.PlayerState.PLAYING) {
       active.started = true;
       active.ended = false;
-    } else if (state === yt.PlayerState.ENDED) {
+      if (active.blocked) {
+        active.blocked = false;
+        onError("");
+      }
+    } else if (state === yt.PlayerState.ENDED && player.getPlayerState() === yt.PlayerState.ENDED) {
       const duration = player.getDuration();
       if (duration > 1 && player.getCurrentTime() >= duration - 1) active.started = true;
       finish(active);
@@ -234,6 +244,20 @@ export function setupPlayback(onError, onEnded) {
   update();
 
   return {
+    canLoadYouTube() {
+      return Boolean(controller && source?.iframePlayer?.loadVideoById && source.iframePlayer.cueVideoById);
+    },
+    loadYouTube(videoId, startSeconds, autoplay) {
+      const active = source;
+      const player = active.iframePlayer;
+      active.started = false;
+      active.ended = false;
+      active.blocked = false;
+      active.loadingVideo = videoId;
+      if (autoplay) player.loadVideoById({ videoId, startSeconds });
+      else player.cueVideoById({ videoId, startSeconds });
+      update();
+    },
     async attach(media, automatic = false) {
       const active = { media, iframePlayer: null, started: false, ended: false };
       source = active;
@@ -287,7 +311,9 @@ export function setupPlayback(onError, onEnded) {
               },
               onPlaybackRateChange: update,
               onAutoplayBlocked: () => {
-                if (source === active) onError("Bấm Phát để tiếp tục.");
+                if (source !== active) return;
+                active.blocked = true;
+                onError("Nhấn Phát trong khung YouTube để tiếp tục.");
               },
               onError: ({ data }) => {
                 if (source !== active) return;
