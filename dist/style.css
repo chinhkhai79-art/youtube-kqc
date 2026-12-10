@@ -289,6 +289,10 @@ main { min-width: 0; width: 100%; max-width: 1770px; margin-inline: auto; paddin
 .player-shell.player-expanded { position: fixed; z-index: 10; inset: 0; }
 .player-shell:fullscreen .player-frame, .player-expanded .player-frame { flex: 1; min-height: 0; aspect-ratio: auto; }
 .player-shell:fullscreen .player-dock, .player-expanded .player-dock { flex: none; }
+.native-pip body { overflow: hidden; background: #080706; }
+.native-pip .player-shell { position: fixed; inset: 0; z-index: 20; border: 0; border-radius: 0; }
+.native-pip .player-frame { width: 100%; height: 100%; min-height: 0; aspect-ratio: auto; }
+.native-pip .player-dock { display: none; }
 .player-portrait:not(:fullscreen, .player-expanded) .player-frame { width: min(100%, max(200px, 42vh), 405px); aspect-ratio: 9 / 16; margin-inline: auto; }
 body:has(.player-expanded) { overflow: hidden; }
 #player-title { margin-top: 13px; font-size: clamp(1.2rem, 2.2vw, 1.75rem); }
@@ -302,6 +306,7 @@ body:has(.player-expanded) { overflow: hidden; }
 .watch-author .avatar img { width: 100%; height: 100%; object-fit: cover; }
 .watch-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 5px; }
 .watch-actions .button, #player-follow { min-height: 35px; border-radius: 20px; }
+.watch-actions a.button { text-decoration: none; }
 .watch-reactions { gap: 0; }
 .watch-reactions .button:first-child { border-radius: 20px 0 0 20px; }
 .watch-reactions .button:last-child { border-radius: 0 20px 20px 0; border-left: 0; }
@@ -556,6 +561,9 @@ footer span { margin: 0 6px; }
   .search-channel-action { display: none; }
 }
 @media (max-width: 340px) {
+  .player-controls { gap: 4px; }
+  .player-controls .player-control { width: 28px; height: 30px; }
+  #player-volume { width: 36px; }
   .top-actions .theme-button > span:last-child { display: none; }
   .top-actions .theme-button { width: 33px; }
 }

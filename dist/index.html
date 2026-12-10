@@ -115,6 +115,7 @@
                     <button type="button" class="icon-button player-control" id="player-toggle" aria-label="Phát video" title="Phát video"><span data-icon="play"></span><span data-icon="pause" hidden></span></button>
                     <button type="button" class="icon-button player-control" id="player-rewind" aria-label="Tua lùi 10 giây" title="Tua lùi 10 giây"><span data-icon="rewind10"></span></button>
                     <button type="button" class="icon-button player-control" id="player-forward" aria-label="Tua tới 10 giây" title="Tua tới 10 giây"><span data-icon="forward10"></span></button>
+                    <button type="button" class="icon-button player-control" id="player-next-video" aria-label="Phát video kế tiếp" title="Phát video kế tiếp"><span data-icon="next"></span></button>
                   </div>
                   <div class="player-progress">
                     <span id="player-timeline" aria-label="Đã phát">0:00</span>
@@ -156,8 +157,10 @@
                 <button type="button" class="button subtle" id="player-follow" aria-pressed="false" title="Theo dõi kênh trong Khai-Youtube" hidden>Theo dõi</button>
               </div>
               <div class="watch-actions">
-                <button type="button" class="button subtle" id="player-background" hidden>Phát nền</button>
+                <button type="button" class="button subtle" id="player-popup" hidden><span data-icon="popup"></span><span>Cửa sổ nổi</span></button>
+                <button type="button" class="button subtle" id="player-background" hidden>Phát khi khóa màn hình</button>
                 <button type="button" class="button subtle" id="player-stop-background" hidden>Dừng phát nền</button>
+                <a class="button subtle" id="player-open-youtube" target="_blank" rel="noopener noreferrer" hidden><span data-icon="external"></span><span>Mở trên YouTube</span></a>
                 <div class="watch-reactions" id="watch-reactions" role="group" aria-label="Đánh dấu đánh giá trong Khai-Youtube" hidden>
                   <button type="button" class="button subtle" id="player-like" aria-pressed="false" title="Thích trong Khai-Youtube"><span data-icon="like"></span><span>Thích</span></button>
                   <button type="button" class="button subtle" id="player-dislike" aria-pressed="false" title="Không thích trong Khai-Youtube"><span data-icon="dislike"></span><span>Không thích</span></button>

@@ -299,7 +299,10 @@ export function setupPlayback(onError, onEnded) {
     detach() {
       clearInterval(timer);
       collapse();
-      if (source?.media instanceof HTMLVideoElement) source.media.pause();
+      if (source?.media instanceof HTMLVideoElement) {
+        if (document.pictureInPictureElement === source.media) document.exitPictureInPicture().catch(() => {});
+        source.media.pause();
+      }
       source?.iframePlayer?.destroy();
       source = null;
       controller = null;

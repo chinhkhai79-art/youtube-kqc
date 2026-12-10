@@ -27,6 +27,8 @@ const icons = {
   pause: '<path d="M9 5v14m6-14v14" stroke-width="3"/>',
   rewind10: '<path d="M4 5v5h5M5 10a8 8 0 1 1 1 9"/><text x="12" y="15" text-anchor="middle" font-family="system-ui" font-size="7.5" fill="currentColor" stroke="none">10</text>',
   forward10: '<path d="M20 5v5h-5m4 0a8 8 0 1 0-1 9"/><text x="12" y="15" text-anchor="middle" font-family="system-ui" font-size="7.5" fill="currentColor" stroke="none">10</text>',
+  next: '<path d="m5 5 10 7L5 19zM19 5v14"/>',
+  popup: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><rect x="11" y="11" width="7" height="5" rx="1"/>',
   volume: '<path d="M3 9h4l5-4v14l-5-4H3zm13 0a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/>',
   muted: '<path d="M3 9h4l5-4v14l-5-4H3zm13 1 4 4m0-4-4 4"/>',
   gear: '<path d="M10 3h4l.7 2.4 2 .9 2.3-.8 2 3.5-1.8 1.6v2.8l1.8 1.6-2 3.5-2.3-.8-2 .9L14 21h-4l-.7-2.4-2-.9-2.3.8-2-3.5 1.8-1.6v-2.8L3 9l2-3.5 2.3.8 2-.9z"/><circle cx="12" cy="12" r="3"/>',
@@ -507,7 +509,11 @@ function playDirect(video) {
   const previous = library.progress[video.id]?.time;
   media.addEventListener("loadedmetadata", () => {
     if (previous > 0 && previous < media.duration - 3) media.currentTime = previous;
+    if (activeVideo === video) byId("player-popup").hidden = !supportsPopup(media);
   }, { once: true });
+  media.addEventListener("playing", () => {
+    if (backgroundSource === video && backgroundPlaying) stopBackground(false);
+  });
   media.addEventListener("playing", () => {
     if (activeVideo === video) recordView(video);
   }, { once: true });
@@ -551,6 +557,7 @@ function openVideo(video, continuation = null) {
 }
 
 function showVideo(video, continuation = null) {
+  if (backgroundSource) stopBackground(false);
   clearPlayer();
   activeVideo = video;
   setDescriptionExpanded(false);
@@ -575,10 +582,14 @@ function showVideo(video, continuation = null) {
   byId("player-status").hidden = true;
   byId("player-save").hidden = video.kind === "local";
   byId("player-share").hidden = video.kind !== "youtube";
+  const external = byId("player-open-youtube");
+  external.hidden = video.kind !== "youtube";
+  if (video.kind === "youtube") external.href = `https://www.youtube.com/watch?v=${video.videoId}`;
   byId("player-background").hidden = !window.KhaiMedia || !["film", "direct"].includes(video.kind) || !video.media?.startsWith("https://");
   byId("player-stop-background").hidden = !window.KhaiMedia || !backgroundPlaying;
   setSaveButton(byId("player-save"), Boolean(library.saved[video.id]), video.title);
   const media = video.kind === "youtube" ? playYouTube(video) : playDirect(video);
+  byId("player-popup").hidden = !supportsPopup(media);
   byId("player-frame").append(media);
   playback.attach(media, Boolean(continuation));
   watchNext.open(video, watchData.open(video), films, continuation);
@@ -929,30 +940,86 @@ autoNextControls.forEach(button => button.addEventListener("click", () => {
 }));
 updateAutoNext();
 
-const playback = setupPlayback(showPlayerStatus, () => {
-  if (!autoNext || !activeVideo || closingWatch || document.hidden) return;
+function playNextVideo() {
+  if (!activeVideo || closingWatch) return;
   const next = watchNext.next();
   if (next) openVideo(next.video, next.continuation);
   else showPlayerStatus("Đã đến cuối danh sách xem tiếp.");
+}
+
+byId("player-next-video").addEventListener("click", playNextVideo);
+const playback = setupPlayback(showPlayerStatus, () => {
+  if (autoNext && (!document.hidden || document.documentElement.classList.contains("native-pip"))) playNextVideo();
 });
+
+function supportsPopup(media) {
+  return media instanceof HTMLVideoElement && Boolean(window.KhaiMedia ||
+    (document.pictureInPictureEnabled && media.requestPictureInPicture) ||
+    media.webkitSupportsPresentationMode?.("picture-in-picture"));
+}
+
+byId("player-popup").addEventListener("click", async () => {
+  const media = byId("player-frame").querySelector("video");
+  if (!supportsPopup(media)) return;
+  try {
+    if (window.KhaiMedia) {
+      if (backgroundSource) {
+        stopBackground(false);
+        media.play().catch(() => {});
+      }
+      window.KhaiMedia.postMessage(JSON.stringify({ action: "pip", width: media.videoWidth, height: media.videoHeight }));
+    } else if (document.pictureInPictureElement === media) {
+      await document.exitPictureInPicture();
+    } else if (document.pictureInPictureEnabled && media.requestPictureInPicture) {
+      await media.requestPictureInPicture();
+    } else {
+      media.webkitSetPresentationMode(media.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture");
+    }
+  } catch {
+    showPlayerStatus("Cửa sổ nổi chưa mở được. Hãy phát video rồi thử lại.");
+  }
+});
+
 let backgroundPlaying = false;
+let backgroundSource = null;
+let backgroundSession = 0;
+function stopBackground(showMessage) {
+  if (!window.KhaiMedia) return;
+  backgroundSource = null;
+  backgroundPlaying = false;
+  byId("player-background").disabled = false;
+  byId("player-stop-background").hidden = true;
+  const session = ++backgroundSession;
+  window.KhaiMedia.postMessage(JSON.stringify({ action: "stop", session: showMessage ? session : 0 }));
+}
+
 if (window.KhaiMedia) {
   window.KhaiMedia.onmessage = event => {
     const result = JSON.parse(event.data);
+    if (result.type === "pip") {
+      if (!result.open && activeVideo) showPlayerStatus("Thiết bị chưa mở được cửa sổ nổi cho Khai-Youtube.");
+      return;
+    }
+    if (result.session !== backgroundSession) return;
     backgroundPlaying = Boolean(result.started);
+    if (!backgroundPlaying) backgroundSource = null;
+    byId("player-background").disabled = backgroundPlaying;
     byId("player-stop-background").hidden = !backgroundPlaying;
-    if (backgroundPlaying) byId("player-frame").querySelector("video")?.pause();
+    if (backgroundPlaying && activeVideo === backgroundSource) byId("player-frame").querySelector("video")?.pause();
     if (activeVideo) showPlayerStatus(result.message);
   };
   byId("player-background").addEventListener("click", () => {
     const video = byId("player-frame").querySelector("video");
-    if (video && activeVideo) window.KhaiMedia.postMessage(JSON.stringify({
-      action: "start", url: activeVideo.media, title: activeVideo.title, time: video.currentTime
+    if (!video || !activeVideo) return;
+    backgroundSource = activeVideo;
+    byId("player-background").disabled = true;
+    byId("player-stop-background").hidden = false;
+    showPlayerStatus("Đang chuyển sang phát nền…");
+    window.KhaiMedia.postMessage(JSON.stringify({
+      action: "start", session: ++backgroundSession, url: activeVideo.media, title: activeVideo.title, time: video.currentTime
     }));
   });
-  byId("player-stop-background").addEventListener("click", () => {
-    window.KhaiMedia.postMessage(JSON.stringify({ action: "stop" }));
-  });
+  byId("player-stop-background").addEventListener("click", () => stopBackground(true));
 }
 const enterKeySettings = setupYoutubeSettings(() => {
   youtube.message = "";

@@ -1,15 +1,21 @@
 package app.khaiyoutube.android;
 
 import android.app.Activity;
+import android.app.PictureInPictureParams;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ResultReceiver;
+import android.util.Rational;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -62,6 +68,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileChoice;
     private View fullscreen;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
+    private boolean enteringPip;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -197,28 +204,72 @@ public final class MainActivity extends Activity {
 
     private void receiveMedia(String data, JavaScriptReplyProxy reply) {
         if (data == null) return;
+        int session = 0;
         try {
             JSONObject message = new JSONObject(data);
-            Intent service = new Intent(this, BackgroundPlaybackService.class);
-            if ("stop".equals(message.optString("action"))) {
-                stopService(service);
-                reply.postMessage("{\"started\":false,\"message\":\"Đã dừng phát nền.\"}");
+            session = message.optInt("session");
+            String action = message.optString("action");
+            if ("pip".equals(action)) {
+                reply.postMessage("{\"type\":\"pip\",\"open\":" + enterVideoPip(message) + "}");
                 return;
             }
-            if (!"start".equals(message.optString("action"))) return;
+            Intent service = new Intent(this, BackgroundPlaybackService.class);
+            if ("stop".equals(action)) {
+                stopService(service);
+                replyBackground(reply, session, false, "Đã dừng phát nền.");
+                return;
+            }
+            if (!"start".equals(action)) return;
             Uri url = Uri.parse(message.getString("url"));
             if (!"https".equals(url.getScheme()) || url.getHost() == null || url.getUserInfo() != null
                     || !url.toString().matches("(?i)^https://[^/]+/[^?#]+\\.(mp4|webm|ogv|ogg|m4v|mov)(?:[?#].*)?$")) {
-                reply.postMessage("{\"started\":false,\"message\":\"Phát nền cần đường dẫn HTTPS của tệp video.\"}");
+                replyBackground(reply, session, false, "Phát nền cần đường dẫn HTTPS của tệp video.");
                 return;
             }
             long time = (long) (Math.max(0, message.optDouble("time", 0)) * 1000);
             startForegroundService(service.setAction(BackgroundPlaybackService.START)
                 .setData(url).putExtra("title", message.optString("title", "Khai-Youtube"))
-                .putExtra("time", time));
-            reply.postMessage("{\"started\":true,\"message\":\"Điều khiển phát nền từ thông báo Android.\"}");
+                .putExtra("time", time)
+                .putExtra(BackgroundPlaybackService.RECEIVER, backgroundReceiver(reply, session)));
         } catch (JSONException | RuntimeException ignored) {
-            reply.postMessage("{\"started\":false,\"message\":\"Thiết bị chưa mở được phát nền cho video này.\"}");
+            replyBackground(reply, session, false, "Thiết bị chưa mở được phát nền cho video này.");
+        }
+    }
+
+    private boolean enterVideoPip(JSONObject message) {
+        if (isFinishing() || fullscreen != null ||
+                !getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false;
+        int width = message.optInt("width");
+        int height = message.optInt("height");
+        double ratio = width > 0 && height > 0 ? (double) width / height : 16.0 / 9;
+        Rational aspect = new Rational((int) Math.round(Math.max(0.42, Math.min(ratio, 2.38)) * 1000), 1000);
+        enteringPip = true;
+        try {
+            if (enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(aspect).build())) return true;
+        } catch (IllegalStateException | IllegalArgumentException ignored) {
+            // Some devices disable PiP for the app or the current screen.
+        }
+        enteringPip = false;
+        return false;
+    }
+
+    private static ResultReceiver backgroundReceiver(JavaScriptReplyProxy reply, int session) {
+        return new ResultReceiver(new Handler(Looper.getMainLooper())) {
+            @Override protected void onReceiveResult(int code, Bundle data) {
+                boolean started = code == BackgroundPlaybackService.PLAYING;
+                String text = started ? "Có thể khóa màn hình. Điều khiển phát từ thông báo Android." :
+                    code == BackgroundPlaybackService.FAILED ? "Android không phát nền được nguồn video này." : "Đã dừng phát nền.";
+                replyBackground(reply, session, started, text);
+            }
+        };
+    }
+
+    private static void replyBackground(JavaScriptReplyProxy reply, int session, boolean started, String text) {
+        try {
+            reply.postMessage(new JSONObject().put("type", "background").put("session", session)
+                .put("started", started).put("message", text).toString());
+        } catch (JSONException | RuntimeException ignored) {
+            // The media service can outlive the WebView.
         }
     }
 
@@ -344,8 +395,22 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        webView.onPause();
+        if (!enteringPip && !isInPictureInPictureMode()) webView.onPause();
         super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        webView.evaluateJavascript("document.querySelector('#player-frame video')?.pause()", null);
+        webView.onPause();
+        super.onStop();
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean active, Configuration config) {
+        super.onPictureInPictureModeChanged(active, config);
+        enteringPip = false;
+        webView.evaluateJavascript("document.documentElement.classList.toggle('native-pip', " + active + ")", null);
     }
 
     @Override

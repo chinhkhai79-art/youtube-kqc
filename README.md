@@ -10,7 +10,8 @@
 - **Xem tiếp** có bộ lọc **Liên quan**, **Của chủ kênh**, **Tất cả** và **Dành cho bạn**. **Tất cả** trộn video cùng chủ đề từ kênh đang xem và các kênh khác. Mục **Liên quan** tìm theo tiêu đề và thẻ, lấy tối đa 30 video mỗi lượt và có nút **Xem thêm**. Lượt thích, không thích và theo dõi phục vụ gợi ý trong Khai-Youtube và lưu theo hồ sơ trên thiết bị.
 - Bấm ảnh hoặc tên kênh để xem ảnh bìa và video của kênh. Sắp xếp video theo **Mới nhất**, **Phổ biến** hoặc **Cũ nhất**, xem các buổi phát trực tiếp hoặc tìm video trong kênh. Nút **Giới thiệu** mở mô tả đầy đủ, số liệu công khai và cách sao chép liên kết mở kênh trong Khai-Youtube.
 - Thanh phát có tua 10 giây, âm lượng, tốc độ và toàn màn hình. Menu bánh răng hiển thị chất lượng hiện tại khi nguồn phát cung cấp. Đổi chất lượng YouTube trong trình nhúng chính thức.
-- **Tự động phát** mặc định tắt. Khi bật, trình phát chạy tiếp theo thứ tự video đang hiển thị trong tab **Xem tiếp** đã chọn. APK có nút **Phát nền** cho URL HTTPS của tệp video trực tiếp.
+- Nút **Phát video kế tiếp** và tùy chọn **Tự động phát** dùng thứ tự của tab **Xem tiếp** đang chọn. Tự động phát mặc định tắt.
+- Tệp video trực tiếp có nút **Cửa sổ nổi** trên APK Android hoặc trình duyệt hỗ trợ Picture-in-Picture. Trên APK, chọn **Phát khi khóa màn hình** để chuyển tệp HTTPS sang phiên phát Android có điều khiển qua thông báo. Với video YouTube, nút **Mở trên YouTube** dẫn đến trình phát chính thức.
 - **Dành cho bạn** đưa video chưa xem đăng trong 7 ngày từ kênh đang theo dõi lên trước gợi ý thông thường.
 - Livestream đang phát có khung **Trò chuyện trực tiếp** để đọc tin nhắn công khai bằng YouTube Data API key. Có thể thu gọn hoặc mở buổi phát trên YouTube để gửi tin nhắn.
 - Dấu **×** xóa từng tìm kiếm gần đây. Nút **Sao chép liên kết video** cạnh **Quay lại** sao chép URL YouTube của video đang xem. Nút **Lên đầu trang** hiện khi cuộn xuống và ẩn sau 10 giây không cuộn.

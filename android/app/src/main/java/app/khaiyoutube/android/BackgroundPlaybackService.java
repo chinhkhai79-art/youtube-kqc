@@ -7,22 +7,29 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.media.AudioAttributes;
+import android.media.MediaMetadata;
 import android.media.MediaPlayer;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.os.ResultReceiver;
 
 import java.io.IOException;
 
 public final class BackgroundPlaybackService extends Service {
     static final String START = "app.khaiyoutube.android.BACKGROUND_START";
+    static final String RECEIVER = "playbackReceiver";
+    static final int PLAYING = 1;
+    static final int STOPPED = 2;
+    static final int FAILED = 3;
     private static final String TOGGLE = "app.khaiyoutube.android.BACKGROUND_TOGGLE";
     private static final String STOP = "app.khaiyoutube.android.BACKGROUND_STOP";
     private static final String CHANNEL = "background-playback";
     private static final int NOTIFICATION = 42;
     private MediaSession session;
     private MediaPlayer player;
+    private ResultReceiver receiver;
     private boolean prepared;
     private String title = "Khai-Youtube";
 
@@ -60,7 +67,10 @@ public final class BackgroundPlaybackService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        report(STOPPED);
         releasePlayer();
+        if (android.os.Build.VERSION.SDK_INT >= 33) receiver = intent.getParcelableExtra(RECEIVER, ResultReceiver.class);
+        else receiver = intent.getParcelableExtra(RECEIVER);
         title = intent.getStringExtra("title");
         if (title == null || title.trim().isEmpty()) title = "Khai-Youtube";
         startForeground(NOTIFICATION, notification(false));
@@ -75,16 +85,45 @@ public final class BackgroundPlaybackService extends Service {
             player.setOnPreparedListener(media -> {
                 if (media != player) return;
                 prepared = true;
-                if (resume > 0) media.seekTo(resume, MediaPlayer.SEEK_CLOSEST);
-                setPlaying(true);
+                session.setMetadata(new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, Math.max(0, media.getDuration())).build());
+                long position = Math.min(resume, Math.max(0, media.getDuration() - 1));
+                if (position > 0) {
+                    media.setOnSeekCompleteListener(seeked -> {
+                        if (seeked != player) return;
+                        seeked.setOnSeekCompleteListener(null);
+                        startPlayback();
+                    });
+                    media.seekTo(position, MediaPlayer.SEEK_CLOSEST);
+                } else {
+                    startPlayback();
+                }
             });
             player.setOnCompletionListener(media -> stopSelf());
-            player.setOnErrorListener((media, what, extra) -> { stopSelf(); return true; });
+            player.setOnErrorListener((media, what, extra) -> { report(FAILED); stopSelf(); return true; });
             player.prepareAsync();
         } catch (IOException | RuntimeException ignored) {
+            report(FAILED);
             stopSelf();
         }
         return START_NOT_STICKY;
+    }
+
+    private void startPlayback() {
+        try {
+            setPlaying(true);
+            report(PLAYING);
+        } catch (RuntimeException ignored) {
+            report(FAILED);
+            stopSelf();
+        }
+    }
+
+    private void report(int code) {
+        if (receiver == null) return;
+        receiver.send(code, null);
+        if (code != PLAYING) receiver = null;
     }
 
     private void setPlaying(boolean playing) {
@@ -139,6 +178,7 @@ public final class BackgroundPlaybackService extends Service {
 
     @Override
     public void onDestroy() {
+        report(STOPPED);
         releasePlayer();
         session.release();
         stopForeground(STOP_FOREGROUND_REMOVE);
