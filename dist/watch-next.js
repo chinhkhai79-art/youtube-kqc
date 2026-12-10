@@ -1,4 +1,4 @@
-import { getChannelUploads, getUploadsPlaylists, getYouTubeVideos, hasYoutubeAccess } from "./youtube.js";
+import { getChannelUploads, getUploadsPlaylists, getYouTubeVideos, hasYoutubeAccess, withVideoStats } from "./youtube.js";
 
 const stopWords = new Set("cach cua cho cung bang nhung mot cac va tren trong voi khi nay noi dung video clip tap phan full official the and from with this that your you".split(" "));
 const recentUploadAge = 7 * 24 * 60 * 60 * 1000;
@@ -57,12 +57,15 @@ function shuffle(items) {
 
 function mixChannels(items, video) {
   const groups = new Map();
-  const author = key(video.author || "");
   for (const item of shuffle(items)) {
-    if (item.id === video.id || !item.channelId || item.channelId === video.channelId ||
-        (!video.channelId && author && key(item.author || "") === author)) continue;
+    if (item.id === video.id || !item.channelId) continue;
     if (!groups.has(item.channelId)) groups.set(item.channelId, []);
     groups.get(item.channelId).push(item);
+  }
+  const owner = groups.get(video.channelId);
+  if (owner) {
+    groups.delete(video.channelId);
+    groups.set(video.channelId, owner);
   }
   const mixed = [];
   while (groups.size) {
@@ -145,7 +148,7 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
     const hasKeys = hasYoutubeAccess();
     const empty = carried ? "Đã đến cuối danh sách xem tiếp." : tab === "channel" ? "Chưa tìm thấy video công khai khác của kênh." :
       tab === "personal" ? "Chưa có thêm video theo lịch sử và danh sách đã lưu." :
-      tab === "all" ? "Chưa tìm thấy video cùng chủ đề từ kênh khác." : "Chưa tìm thấy video cùng chủ đề.";
+      "Chưa tìm thấy video cùng chủ đề.";
     message.textContent = !items.length && loading ? "Đang tải video…" :
       (items.length && tab === "personal" ? "" : error) ||
       (items.length ? "" : hasKeys || carried ? empty : "Thêm YouTube API key trong Cài đặt để tải video xem tiếp.");
@@ -172,12 +175,29 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
       const details = await watch.source?.details;
       if (current !== watch) return;
       const video = details || watch.video;
-      const query = mixed ? crossChannelQuery(video) : relatedQuery(video);
+      const query = suggestions.query || (mixed ? crossChannelQuery(video) : relatedQuery(video));
       if (query) {
         const result = await getYouTubeVideos(query, suggestions.next, watch.controller.signal, { maxResults: 30 });
-        const items = mixed ? mixChannels(result.items, video) : result.items;
-        suggestions.items = merge([...suggestions.items, ...items], watch.video.id);
+        let items = result.items;
         suggestions.next = result.next;
+        const broadQuery = query.split(/\s+/u).slice(0, 3).join(" ");
+        const channels = new Set(items.filter(item => item.id !== video.id && item.channelId).map(item => item.channelId));
+        if (mixed && !append && channels.size < 2 && broadQuery !== query) {
+          try {
+            const broader = await getYouTubeVideos(broadQuery, "", watch.controller.signal, { maxResults: 30 });
+            if (channels.size) items = merge([...items, ...broader.items], video.id);
+            else if (broader.items.some(item => item.id !== video.id)) {
+              items = broader.items;
+              suggestions.query = broadQuery;
+              suggestions.next = broader.next;
+            }
+          } catch {}
+        }
+        if (mixed) {
+          const previous = new Set(suggestions.items.map(item => item.id));
+          items = mixChannels(items.filter(item => !previous.has(item.id)), video);
+        }
+        suggestions.items = merge([...suggestions.items, ...items], watch.video.id);
       }
       suggestions.loaded = true;
     } catch (error) {
@@ -199,7 +219,8 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
       if (current !== watch) return;
       if (owner) {
         const result = await getChannelUploads(owner, append ? channel.next : "", watch.controller.signal, 10);
-        channel.items = merge([...channel.items, ...result.items], watch.video.id);
+        const items = await withVideoStats(result.items, watch.controller.signal);
+        channel.items = merge([...channel.items, ...items], watch.video.id);
         channel.next = result.next;
       }
       channel.loaded = true;
@@ -235,7 +256,11 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
         for (let index = 0; index < channels.length && !signal.aborted; index += 6) {
           await Promise.all(channels.slice(index, index + 6).map(async channel => {
             let items = null;
-            try { items = (await getChannelUploads(channel, "", signal, 15)).items; } catch {}
+            try {
+              const result = await getChannelUploads(channel, "", signal, 15);
+              const fresh = result.items.filter(item => Date.now() - Date.parse(item.publishedAt) <= recentUploadAge);
+              items = await withVideoStats(fresh, signal);
+            } catch {}
             if (!signal.aborted) cacheUploads(channel.id, items);
           }));
         }

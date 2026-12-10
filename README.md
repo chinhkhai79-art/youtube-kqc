@@ -4,11 +4,11 @@
 
 ## Xem video
 
-- Trang chủ chọn video từ bảng phổ biến tại Việt Nam. Mục **Video ngắn** lấy video đăng trong ba ngày gần nhất. Hai danh sách được làm mới theo ngày Việt Nam và dùng lại trong ngày. Tìm kiếm ưu tiên kênh khớp tên và hiển thị video mới của kênh trước kết quả khác.
+- Trang chủ chọn video từ bảng phổ biến tại Việt Nam và đổi nhóm đề xuất mỗi lần tải lại. Mục **Video ngắn** lấy video đăng trong ba ngày gần nhất. Nguồn của hai danh sách được làm mới theo ngày Việt Nam. Tìm kiếm ưu tiên kênh khớp tên và hiển thị video mới của kênh trước kết quả khác.
 - Dán liên kết YouTube vào ô tìm kiếm rồi nhấn Enter. Trang xem mở ngay trong Khai-Youtube, có mô tả, bình luận công khai, liên kết tới trang kênh và danh sách video xem tiếp. Trình nhúng có thể hiển thị quảng cáo và tuân theo quyền phát nhúng của từng video.
 - Nút **Sáng/Tối** trên thanh đầu trang lưu lựa chọn giao diện trên thiết bị.
-- **Xem tiếp** có bộ lọc **Liên quan**, **Của chủ kênh**, **Tất cả** và **Dành cho bạn**. **Tất cả** trộn video cùng chủ đề từ các kênh khác. Mục **Liên quan** tìm theo tiêu đề và thẻ, lấy tối đa 30 video mỗi lượt và có nút **Xem thêm**. Lượt thích, không thích và theo dõi phục vụ gợi ý trong Khai-Youtube và lưu theo hồ sơ trên thiết bị.
-- Bấm ảnh hoặc tên kênh để xem ảnh bìa và video của kênh. Nút **Giới thiệu** mở mô tả đầy đủ, số liệu công khai và cách sao chép liên kết mở kênh trong Khai-Youtube.
+- **Xem tiếp** có bộ lọc **Liên quan**, **Của chủ kênh**, **Tất cả** và **Dành cho bạn**. **Tất cả** trộn video cùng chủ đề từ kênh đang xem và các kênh khác. Mục **Liên quan** tìm theo tiêu đề và thẻ, lấy tối đa 30 video mỗi lượt và có nút **Xem thêm**. Lượt thích, không thích và theo dõi phục vụ gợi ý trong Khai-Youtube và lưu theo hồ sơ trên thiết bị.
+- Bấm ảnh hoặc tên kênh để xem ảnh bìa và video của kênh. Sắp xếp video theo **Mới nhất**, **Phổ biến** hoặc **Cũ nhất**, xem các buổi phát trực tiếp hoặc tìm video trong kênh. Nút **Giới thiệu** mở mô tả đầy đủ, số liệu công khai và cách sao chép liên kết mở kênh trong Khai-Youtube.
 - Thanh phát có tua 10 giây, âm lượng, tốc độ và toàn màn hình. Menu bánh răng hiển thị chất lượng hiện tại khi nguồn phát cung cấp. Đổi chất lượng YouTube trong trình nhúng chính thức.
 - **Tự động phát** mặc định tắt. Khi bật, trình phát chạy tiếp theo thứ tự video đang hiển thị trong tab **Xem tiếp** đã chọn. APK có nút **Phát nền** cho URL HTTPS của tệp video trực tiếp.
 - **Dành cho bạn** đưa video chưa xem đăng trong 7 ngày từ kênh đang theo dõi lên trước gợi ý thông thường.
@@ -19,7 +19,9 @@
 
 ## Web trên Vercel
 
-`vercel.json` cấu hình website tĩnh với thư mục đầu ra `dist`. Repo GitHub dùng nhánh `main` làm nguồn production cho dự án Vercel hiện có. [Mã nguồn](https://github.com/chinhkhai79-art/youtube-kqc) · [Website](https://kqc-youtube.vercel.app/)
+`vercel.json` cấu hình website tĩnh với thư mục đầu ra `dist`. Repo GitHub dùng nhánh `main` làm nguồn production cho dự án Vercel hiện có. [Mã nguồn](https://github.com/chinhkhai79-art/youtube-kqc) · [Website](https://khai-youtube.vercel.app/)
+
+Trong **Settings → Environment Variables**, đặt Secret `YOUTUBE_API_KEYS` cho **Production**. Nhập key của cùng một dự án Google Cloud theo thứ tự ưu tiên, mỗi key một dòng hoặc ngăn bằng dấu phẩy. Sau khi đổi biến, triển khai lại và kiểm tra `/api/youtube?endpoint=status`. Máy chủ giữ key đang hoạt động, chuyển tuần tự khi gặp lỗi riêng của key và báo lại khi dự án hết quota.
 
 Để xem trước cục bộ, chạy `python -m http.server 8742 --directory dist` từ thư mục gốc rồi mở [localhost](http://localhost:8742/).
 

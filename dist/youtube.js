@@ -1,4 +1,5 @@
 import { readStored } from "./storage.js";
+import { publicSiteUrl } from "./config.js";
 
 const keyStore = "khaiyoutube.youtube-keys";
 const quotaCalendar = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", dateStyle: "short" });
@@ -14,7 +15,8 @@ let sessionMode;
 export function getApiMode() { return sessionMode || apiMode(); }
 export function setApiMode(mode) { sessionMode = mode === "personal" ? "personal" : "server"; try { localStorage.setItem(modeStore, sessionMode); } catch {} }
 export function hasYoutubeAccess() { return getApiMode() === "server" || listKeys().length > 0; }
-const backendOrigin = ["app.khaiyoutube.android", "app.khaiyoutube.ios"].includes(location.hostname) || location.protocol === "file:" ? "https://kqc-youtube.vercel.app" : location.origin;
+const backendOrigin = ["app.khaiyoutube.android", "app.khaiyoutube.ios"].includes(location.hostname) ||
+  location.protocol === "file:" ? publicSiteUrl : location.origin;
 export function listKeys() {
   return state().keys;
 }
@@ -104,14 +106,6 @@ function storeState(value) {
   return !memoryOnly;
 }
 
-function takeKey() {
-  const previous = state();
-  const { keys, next } = previous;
-  if (!keys.length) throw new Error("Thêm YouTube Data API key để tìm hoặc xem danh sách video phổ biến.");
-  storeState({ ...previous, next: (next + 1) % keys.length });
-  return { key: keys[next], number: next + 1 };
-}
-
 function plainText(value) {
   return String(value || "").replace(/&(#x[a-f0-9]+|#\d+|amp|quot|apos|lt|gt);/gi, (whole, code) => {
     const name = code.toLowerCase();
@@ -132,11 +126,12 @@ function normalize(item) {
   const id = typeof item.id === "string" ? item.id : item.id?.videoId;
   if (!videoIdPattern.test(id || "") || !item.snippet?.title) return null;
   const entry = item.snippet;
-  const thumbnail = entry.thumbnails?.medium?.url ?? entry.thumbnails?.default?.url;
+  const thumbnail = ["maxres", "standard", "high", "medium", "default"].map(size => entry.thumbnails?.[size]?.url)
+    .find(url => typeof url === "string" && url.startsWith("https://"));
   const published = new Date(entry.publishedAt);
   return {
     id: `yt-${id}`, kind: "youtube", videoId: id, title: plainText(entry.title), author: plainText(entry.channelTitle),
-    description: plainText(entry.description), image: thumbnail?.startsWith("https://") ? thumbnail : undefined,
+    description: plainText(entry.description), image: thumbnail,
     date: Number.isFinite(published.getTime()) ? new Intl.DateTimeFormat("vi-VN").format(published) : "",
     publishedAt: entry.publishedAt,
     duration: durationSeconds(item.contentDetails?.duration), source: `https://www.youtube.com/watch?v=${id}`,
@@ -177,18 +172,22 @@ function recordResult(key, endpoint, code) {
   });
 }
 
+function recordUsage(endpoint, signal) {
+  return lockKeys(() => {
+    const config = state();
+    const usage = getDailyUsage();
+    const bucket = endpoint === "search" ? "search" : "read";
+    storeState({ ...config, usage: { ...usage, [bucket]: (usage[bucket] || 0) + 1 } });
+  }, signal);
+}
+
 async function requestYoutube(endpoint, params, key, signal) {
   const url = new URL(`https://www.googleapis.com/youtube/v3/${endpoint}`);
   url.search = new URLSearchParams(params).toString();
   let code;
   let data;
   try {
-    await lockKeys(() => {
-      const config = state();
-      const usage = getDailyUsage();
-      const bucket = endpoint === "search" ? "search" : "read";
-      storeState({ ...config, usage: { ...usage, [bucket]: (usage[bucket] || 0) + 1 } });
-    }, signal);
+    await recordUsage(endpoint, signal);
     const deadline = typeof AbortSignal.timeout === "function" && typeof AbortSignal.any === "function" ?
       AbortSignal.any([AbortSignal.timeout(12000), ...(signal ? [signal] : [])]) : signal;
     const response = await fetch(url, { headers: { "X-Goog-Api-Key": key }, cache: "no-store", signal: deadline });
@@ -212,6 +211,7 @@ export async function checkYoutubeKey(key, signal) {
 const backendMessages = { quota: "Hạn mức dự án YouTube đã hết. Hãy thử lại sau khi quota được cấp lại.", rate: "Tạm giới hạn tốc độ. Hãy thử lại sau.", "no-key": "Không còn key máy chủ khả dụng. Vui lòng thử lại sau.", unconfigured: "Máy chủ chưa được cấu hình API key. Có thể dùng key cá nhân trong Cài đặt.", network: "Không kết nối được YouTube. Hãy thử lại.", "comments-disabled": "Chủ video đã tắt bình luận.", "chat-ended": "Buổi trò chuyện đã kết thúc.", "chat-unavailable": "Trò chuyện trực tiếp không khả dụng.", unavailable: "Nội dung này hiện không khả dụng." };
 async function requestWithNextKey(endpoint, params, signal) {
   if (getApiMode() === "server") {
+    await recordUsage(endpoint, signal);
     const url = new URL("/api/youtube", backendOrigin);
     url.search = new URLSearchParams({endpoint, ...params});
     const response = await fetch(url, {signal});
@@ -236,7 +236,7 @@ async function requestWithNextKey(endpoint, params, signal) {
 }
 
 export async function getYouTubeVideos(query, pageToken, signal, options = {}) {
-  const searching = Boolean(query || options.short || options.live);
+  const searching = Boolean(query || options.short || options.live || options.channelId);
   const params = searching ? { part: "snippet", type: "video", videoEmbeddable: "true", relevanceLanguage: "vi" } :
     { part: "snippet,contentDetails,statistics", chart: "mostPopular" };
   if (query) params.q = query;
@@ -247,16 +247,34 @@ export async function getYouTubeVideos(query, pageToken, signal, options = {}) {
       params.publishedAfter = options.publishedAfter || new Date(Date.now() - 30 * 86400000).toISOString();
     }
   }
-  if (options.live) params.eventType = "live";
+  if (options.live || options.eventType) params.eventType = options.eventType || "live";
+  if (options.channelId) params.channelId = options.channelId;
   if (options.categoryId) params.videoCategoryId = options.categoryId;
-  if (searching && options.order) {
-    params.order = options.order;
-    params.publishedAfter = options.publishedAfter;
-  }
+  if (searching && options.order) params.order = options.order;
+  if (searching && options.publishedAfter) params.publishedAfter = options.publishedAfter;
   Object.assign(params, { regionCode: "VN", maxResults: String(options.maxResults || 24) });
   if (pageToken) params.pageToken = pageToken;
   const data = await requestWithNextKey(searching ? "search" : "videos", params, signal);
-  return { items: data.items.map(normalize).filter(Boolean), next: data.nextPageToken || "" };
+  const items = data.items.map(normalize).filter(Boolean);
+  return { items: searching ? await withVideoStats(items, signal) : items, next: data.nextPageToken || "" };
+}
+
+export async function withVideoStats(videos, signal) {
+  if (!videos.length) return videos;
+  try {
+    const data = await requestWithNextKey("videos", {
+      part: "statistics,contentDetails", id: [...new Set(videos.map(video => video.videoId))].join(",")
+    }, signal);
+    const byVideoId = new Map(data.items.map(item => [item.id, item]));
+    return videos.map(video => {
+      const details = byVideoId.get(video.videoId);
+      return details ? { ...video, views: details.statistics?.viewCount ?? video.views,
+        duration: durationSeconds(details.contentDetails?.duration) || video.duration } : video;
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return videos;
+  }
 }
 
 export async function getYouTubeTopicVideos(query, pageToken, signal, short, topic) {
@@ -277,6 +295,11 @@ export async function getYouTubeTopicVideos(query, pageToken, signal, short, top
 export async function getYouTubeVideoDetails(videoId, signal) {
   const data = await requestWithNextKey("videos", { part: "snippet,statistics,contentDetails,liveStreamingDetails", id: videoId }, signal);
   return normalize(data.items[0] || {});
+}
+
+export async function searchChannelVideos(channelId, query, pageToken, signal, { order, eventType } = {}) {
+  const result = await getYouTubeVideos(query, pageToken, signal, { channelId, maxResults: 24, order, eventType });
+  return { ...result, items: result.items.filter(item => item.channelId === channelId) };
 }
 
 export function getYouTubeLiveChat(liveChatId, pageToken, signal) {
@@ -331,9 +354,27 @@ export async function getYouTubeReplies(parentId, pageToken, signal) {
 const avatarCache = new Map();
 const pendingAvatars = new Map();
 
-function channelThumbnail(snippet) {
-  const url = snippet?.thumbnails?.medium?.url || snippet?.thumbnails?.default?.url;
-  return typeof url === "string" && url.startsWith("https://") ? url : "";
+function channelThumbnail(snippet, large = false) {
+  const thumbnails = snippet?.thumbnails;
+  const sizes = large ? ["high", "medium", "default"] : ["medium", "default", "high"];
+  return sizes.map(size => thumbnails?.[size]?.url).find(url => typeof url === "string" && url.startsWith("https://")) || "";
+}
+
+function highResolutionBanner(source) {
+  if (!source?.startsWith("https://")) return "";
+  let url;
+  try { url = new URL(source); } catch { return ""; }
+  if (!["yt3.googleusercontent.com", "yt3.ggpht.com", "yt3.google.com"].includes(url.hostname)) return source;
+  const resize = /=(?:w(\d+)(?:-h(\d+))?|s(\d+))(?=-|$)/;
+  if (resize.test(url.pathname)) {
+    url.pathname = url.pathname.replace(resize, (size, width, height, square) => {
+      if (Number(width || square) >= 2560) return size;
+      return `=w2560${height ? `-h${Math.round(Number(height) * 2560 / Number(width))}` : ""}`;
+    });
+  } else if (!url.pathname.includes("=")) {
+    url.pathname += "=w2560";
+  }
+  return url.href;
 }
 
 async function loadAvatars() {
@@ -373,12 +414,14 @@ export async function getYouTubeChannel(channelId, signal) {
   const item = data.items[0];
   if (!item?.snippet) throw new Error("Kênh này hiện không khả dụng.");
   const snippet = item.snippet;
-  const avatar = channelThumbnail(snippet);
-  avatarCache.set(item.id, { result: Promise.resolve(avatar), expires: Date.now() + 1800000 });
+  const image = item.brandingSettings?.image;
+  const banner = image?.bannerTabletExtraHdImageUrl || image?.bannerTabletHdImageUrl ||
+    image?.bannerExternalUrl || image?.bannerImageUrl || "";
+  avatarCache.set(item.id, { result: Promise.resolve(channelThumbnail(snippet)), expires: Date.now() + 1800000 });
   return {
     id: item.id, name: plainText(snippet.title), description: plainText(snippet.description),
-    avatar,
-    banner: item.brandingSettings?.image?.bannerExternalUrl, joined: snippet.publishedAt, country: snippet.country,
+    avatar: channelThumbnail(snippet, true), banner, bannerHigh: highResolutionBanner(banner),
+    joined: snippet.publishedAt, country: snippet.country,
     handle: snippet.customUrl, uploads: item.contentDetails?.relatedPlaylists?.uploads,
     subscribers: item.statistics?.hiddenSubscriberCount ? null : item.statistics?.subscriberCount,
     views: item.statistics?.viewCount, videoCount: item.statistics?.videoCount
@@ -399,14 +442,12 @@ export async function getChannelUploads(channel, pageToken, signal, maxResults =
   const params = { part: "snippet,contentDetails", playlistId: channel.uploads, maxResults: String(maxResults) };
   if (pageToken) params.pageToken = pageToken;
   const data = await requestWithNextKey("playlistItems", params, signal);
-  return {
-    items: data.items.map(item => {
-      if (!item.snippet?.thumbnails) return null;
-      return normalize({ ...item, id: item.contentDetails?.videoId, snippet: {
-        ...item.snippet, channelTitle: channel.name, channelId: channel.id,
-        publishedAt: item.contentDetails?.videoPublishedAt || item.snippet.publishedAt
-      } });
-    }).filter(Boolean),
-    next: data.nextPageToken || ""
-  };
+  const items = data.items.map(item => {
+    if (!item.snippet?.thumbnails) return null;
+    return normalize({ ...item, id: item.contentDetails?.videoId, snippet: {
+      ...item.snippet, channelTitle: channel.name, channelId: channel.id,
+      publishedAt: item.contentDetails?.videoPublishedAt || item.snippet.publishedAt
+    } });
+  }).filter(Boolean);
+  return { items, next: data.nextPageToken || "" };
 }

@@ -7,7 +7,7 @@ const pool = createPool(keys, { request: async (endpoint, params, key, timeout) 
   return { status: r.status, data: await r.json().catch(() => ({})) };
 }});
 const allow = {
-  search: 'part type videoEmbeddable relevanceLanguage q videoDuration order publishedAfter eventType videoCategoryId regionCode maxResults pageToken',
+  search: 'part type videoEmbeddable relevanceLanguage q videoDuration order publishedAfter eventType videoCategoryId regionCode maxResults pageToken channelId',
   videos: 'part chart regionCode maxResults pageToken videoCategoryId id',
   channels: 'part id maxResults',
   commentThreads: 'part videoId order maxResults textFormat pageToken',

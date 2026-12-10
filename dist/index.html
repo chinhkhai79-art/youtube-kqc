@@ -243,10 +243,29 @@
             </div>
           </div>
         </header>
+        <div class="channel-browser" id="channel-browser" hidden>
+          <div class="channel-tabs" role="group" aria-label="Nội dung của kênh">
+            <button type="button" class="button subtle" data-channel-tab="videos" aria-pressed="true"><span data-icon="video"></span>Video</button>
+            <button type="button" class="button subtle" data-channel-tab="live" aria-pressed="false">Phát trực tiếp</button>
+            <button type="button" class="button subtle" data-channel-tab="search" aria-pressed="false"><span data-icon="search"></span>Tìm trong kênh</button>
+          </div>
+          <div class="filters channel-filters" id="channel-sort" role="group" aria-label="Sắp xếp video của kênh">
+            <button type="button" class="filter" data-channel-order="latest" aria-pressed="true">Mới nhất</button>
+            <button type="button" class="filter" data-channel-order="popular" aria-pressed="false">Phổ biến</button>
+            <button type="button" class="filter" data-channel-order="oldest" aria-pressed="false">Cũ nhất</button>
+          </div>
+          <div class="filters channel-filters" id="channel-live-filters" role="group" aria-label="Trạng thái phát trực tiếp" hidden>
+            <button type="button" class="filter" data-channel-event="live" aria-pressed="true">Đang phát</button>
+            <button type="button" class="filter" data-channel-event="completed" aria-pressed="false">Đã phát</button>
+          </div>
+          <form class="channel-search" id="channel-search" role="search" aria-label="Tìm kiếm trong kênh" hidden>
+            <input type="search" id="channel-search-input" placeholder="Tìm video trong kênh" aria-label="Tìm video trong kênh" maxlength="160" required>
+            <button type="submit" class="button primary"><span data-icon="search"></span>Tìm</button>
+          </form>
+        </div>
         <p id="channel-status" class="form-status" role="status" hidden></p>
         <button type="button" class="button subtle" id="channel-settings" data-view="settings" hidden>Mở Cài đặt</button>
         <div id="channel-videos">
-          <h2 class="channel-videos-heading">Video của kênh</h2>
           <div id="channel-cards" class="cards"></div>
           <button type="button" class="button subtle" id="channel-more" hidden>Tải thêm video</button>
         </div>
@@ -264,17 +283,26 @@
             </div>
             <span id="youtube-key-count" class="key-badge"></span>
           </div>
-          <nav class="api-tabs" aria-label="Cài đặt API YouTube">
-            <button type="button" data-key-panel="config" aria-pressed="true">Cấu hình</button>
-            <button type="button" data-key-panel="history" aria-pressed="false">Lịch sử key</button>
-            <button type="button" data-key-panel="guide" aria-pressed="false">Hướng dẫn lấy key</button>
-          </nav>
           <section id="api-panel-config" aria-label="Cấu hình key">
-            <div class="dialog-note"><label for="youtube-api-mode"><strong>Nguồn API</strong></label> <select id="youtube-api-mode"><option value="server">Máy chủ Vercel (mặc định)</option><option value="personal">Key cá nhân</option></select><p>Chế độ máy chủ không cần nhập key. Key cá nhân chỉ lưu trên thiết bị.</p></div>
+            <fieldset class="api-source" id="youtube-api-mode">
+              <legend>Nguồn API</legend>
+              <div class="api-source-options">
+                <label class="api-source-option">
+                  <span class="api-source-icon" data-icon="server"></span>
+                  <span class="api-source-copy"><strong id="api-server-label">Máy chủ Vercel</strong><small id="api-server-help">Dùng key trên máy chủ</small></span>
+                  <input type="radio" name="youtube-api-mode" value="server" aria-labelledby="api-server-label" aria-describedby="api-server-help" checked>
+                </label>
+                <label class="api-source-option">
+                  <span class="api-source-icon" data-icon="key"></span>
+                  <span class="api-source-copy"><strong id="api-personal-label">Key cá nhân</strong><small id="api-personal-help">Dùng key trên thiết bị</small></span>
+                  <input type="radio" name="youtube-api-mode" value="personal" aria-labelledby="api-personal-label" aria-describedby="api-personal-help">
+                </label>
+              </div>
+            </fieldset>
             <div class="quota-summary" aria-label="Quota đã dùng hôm nay">
-              <div><strong>Quota đã dùng hôm nay</strong><p>Tính trong ứng dụng này, theo ngày Thái Bình Dương.</p></div>
+              <div><strong>Quota đã dùng hôm nay</strong><p>Đếm yêu cầu từ thiết bị này, theo ngày Thái Bình Dương.</p></div>
               <div><strong id="quota-search">0</strong><span>Lượt tìm kiếm</span></div>
-              <div><strong id="quota-read">0</strong><span>Đơn vị đọc</span></div>
+              <div><strong id="quota-read">0</strong><span>Lượt đọc</span></div>
             </div>
             <form id="youtube-api-form">
               <div class="key-field-heading">
@@ -294,7 +322,13 @@
               </div>
             </form>
           </section>
-          <section id="api-panel-history" class="api-subpanel" aria-labelledby="api-history-heading" hidden>
+        </article>
+        <aside class="settings-panel settings-key-tools" aria-label="Lịch sử và hướng dẫn API key">
+          <div class="api-tabs" role="tablist" aria-label="Công cụ API key">
+            <button type="button" role="tab" id="api-tab-history" aria-selected="true" aria-controls="api-panel-history">Lịch sử key</button>
+            <button type="button" role="tab" id="api-tab-guide" aria-selected="false" aria-controls="api-panel-guide" tabindex="-1">Hướng dẫn lấy key</button>
+          </div>
+          <section id="api-panel-history" class="api-subpanel" role="tabpanel" aria-labelledby="api-tab-history">
             <div class="api-section-head"><h3 id="api-history-heading">Lịch sử key YouTube</h3><span id="youtube-history-count" class="key-badge"></span></div>
             <p class="dialog-note">Chọn key để đưa lại vào cấu hình. Hệ thống giữ nguyên thứ tự trong danh sách.</p>
             <div class="dialog-actions">
@@ -314,18 +348,17 @@
             <div id="youtube-key-history" class="key-list"></div>
             <p id="youtube-history-empty" class="dialog-note" hidden>Chưa có key trong lịch sử.</p>
           </section>
-          <section id="api-panel-guide" class="api-subpanel" aria-labelledby="api-guide-heading" hidden>
+          <section id="api-panel-guide" class="api-subpanel" role="tabpanel" aria-labelledby="api-tab-guide" hidden>
             <h3 id="api-guide-heading">Lấy API key YouTube</h3>
             <ol class="api-guide">
               <li>Mở <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">YouTube Data API v3</a>, chọn dự án Google Cloud của bạn rồi bật API.</li>
               <li>Trong <a href="https://console.cloud.google.com/apis/credentials">Thông tin xác thực</a>, chọn <strong>Tạo thông tin đăng nhập → Khóa API</strong>.</li>
               <li>Giới hạn key cho YouTube Data API v3. Nếu dùng giới hạn theo trang web, thêm địa chỉ Khai-Youtube bạn đang dùng.</li>
-              <li>Dán mỗi key vào một dòng trong <strong>Cấu hình</strong>, rồi chọn <strong>Kiểm tra key YouTube</strong>.</li>
+              <li>Dán mỗi key vào một dòng trong ô <strong>API key</strong>, rồi chọn <strong>Kiểm tra key YouTube</strong>.</li>
             </ol>
             <p class="dialog-note">Giữ API key trong Cài đặt trên thiết bị. Kết quả kiểm tra phân biệt lỗi key, quyền truy cập và hạn mức.</p>
           </section>
-        </article>
-        <details class="settings-panel api-key-health" id="youtube-health">
+        <details class="api-key-health" id="youtube-health">
           <summary>
             <strong>Kết quả kiểm tra key</strong>
             <span id="youtube-next-key" class="key-badge" hidden></span>
@@ -335,6 +368,7 @@
           <p id="youtube-check-progress" class="form-status" role="status" hidden></p>
           <div id="youtube-check-results" class="key-list"></div>
         </details>
+        </aside>
         <article class="settings-panel settings-row settings-account">
           <div class="settings-heading">
             <span class="settings-icon" data-icon="user"></span>

@@ -1,13 +1,14 @@
 import { films } from "./catalog.js";
+import { publicSiteUrl } from "./config.js";
 import { setupIdentity } from "./identity.js";
-import { getChannelAvatar, getChannelUploads, getYouTubeChannel, getYouTubeTopicVideos, getYouTubeVideos, hasYoutubeAccess, searchYouTubeMatches } from "./youtube.js";
+import { getChannelAvatar, getChannelUploads, getYouTubeChannel, getYouTubeTopicVideos, getYouTubeVideos, hasYoutubeAccess, searchYouTubeMatches, withVideoStats } from "./youtube.js";
 import { setupYoutubeSettings } from "./youtube-settings.js";
 import { setupPlayback } from "./playback.js";
 import { rankChannelMatches, rememberSearch, setupSearchSuggestions } from "./search-suggestions.js";
 import { setupChannelPage, setupWatchData } from "./youtube-views.js";
 import { setupWatchNext } from "./watch-next.js";
 import { readStored } from "./storage.js";
-import { feedDay, loadDailyFeed } from "./daily-feeds.js";
+import { feedDay, loadDailyFeed, rotateHomeRecommendations } from "./daily-feeds.js";
 
 const icons = {
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
@@ -36,6 +37,8 @@ const icons = {
   exitFullscreen: '<path d="M4 10h6V4m4 0v6h6m0 4h-6v6m-4 0v-6H4"/>',
   share: '<path d="m9 10 6-4m-6 8 6 4"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="4" r="3"/><circle cx="18" cy="20" r="3"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  server: '<rect x="4" y="4.5" width="16" height="6" rx="2"/><rect x="4" y="13.5" width="16" height="6" rx="2"/><path d="M8 7.5h.01M8 16.5h.01M12 7.5h4m-4 9h4"/>',
+  key: '<circle cx="8" cy="8" r="4.5"/><path d="m11 11 8 8m-1.5-1.5 2.5-2.5M15 15l2-2"/>',
   external: '<path d="M13 5h6v6m0-6-9 9m7-1v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5"/>',
   like: '<path d="M7 10v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zm0 0 5-7a2 2 0 0 1 2 2v4h5a2 2 0 0 1 2 2l-1.5 7a2 2 0 0 1-2 2H7"/>',
   dislike: '<g transform="rotate(180 12 12)"><path d="M7 10v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zm0 0 5-7a2 2 0 0 1 2 2v4h5a2 2 0 0 1 2 2l-1.5 7a2 2 0 0 1-2 2H7"/></g>',
@@ -135,9 +138,20 @@ function searchable(value) {
 
 function cover(video) {
   const img = element("img");
-  img.src = video.image;
   img.alt = "";
   img.loading = "lazy";
+  img.decoding = "async";
+  let image = video.image;
+  if (video.kind === "youtube" && /^[\w-]{11}$/.test(video.videoId)) {
+    const source = `https://i.ytimg.com/vi/${video.videoId}/`;
+    if (video.image.startsWith(source) && /^(?:default|mqdefault|hqdefault|sddefault)\.jpg(?:\?|$)/.test(video.image.slice(source.length))) {
+      image = source + "maxresdefault.jpg";
+      const fallback = () => { if (img.src === image) img.src = video.image; };
+      img.addEventListener("error", fallback, { once: true });
+      img.addEventListener("load", () => { if (img.naturalWidth < 600) fallback(); }, { once: true });
+    }
+  }
+  img.src = image;
   return img;
 }
 
@@ -204,8 +218,8 @@ function makeCard(video) {
   const author = video.author || video.genre;
   const picture = authorAvatar(video);
   copy.append(title, video.channelId ? channelButton(video, author || "YouTube", "card-meta") : element("span", "card-meta", author));
-  const metadata = [video.views != null ? `${number.format(video.views)} lượt xem` : "", video.date].filter(Boolean);
-  if (metadata.length) copy.append(element("span", "card-meta secondary-meta", metadata.join(" · ")));
+  const metadata = videoMetadata(video, "span", "card-meta secondary-meta");
+  if (metadata) copy.append(metadata);
   info.append(video.channelId ? channelButton(video, picture, "avatar-link") : picture, copy);
   button.append(makeThumbnail(video, true));
   button.addEventListener("click", () => openVideo(video));
@@ -222,6 +236,14 @@ function makeCard(video) {
   actions.append(save);
   card.append(button, info, actions);
   return card;
+}
+
+function videoMetadata(video, tag, className) {
+  const text = [video.views != null ? `${number.format(video.views)} lượt xem` : "", video.date].filter(Boolean).join(" · ");
+  if (!text) return null;
+  const metadata = element(tag, className, text);
+  metadata.title = text;
+  return metadata;
 }
 
 function renderSearchChannel(feature) {
@@ -354,7 +376,7 @@ async function populateShortShelf(day, homeVideos) {
     shelf.items = fallback;
     if (!fallback.length && shortShelf === shelf) shortShelf.day = null;
   }
-  shelf.items = shelf.items.map(video => ({ ...video, isShort: true }));
+  shelf.items = rotateHomeRecommendations(shelf.items, day, "shorts").map(video => ({ ...video, isShort: true }));
   if (shortShelf === shelf && view === "home" && youtube.day === day) render();
 }
 
@@ -371,7 +393,9 @@ async function populateSearchChannel(query, request) {
     render();
     const result = await getChannelUploads(channel, "", request.signal, 3);
     if (youtube.request !== request) return;
-    youtube.feature.latest = result.items;
+    const latest = await withVideoStats(result.items, request.signal);
+    if (youtube.request !== request) return;
+    youtube.feature.latest = latest;
     render();
   } catch {
     // Video search can still succeed when the channel lookup is unavailable.
@@ -413,7 +437,8 @@ async function searchYouTube(query, more = false, live = false, showChannel = fa
     if (youtube.request !== request) return;
     if (result.topic) youtube.topic = result.topic;
     const videos = new Map(youtube.items.map(video => [video.id, video]));
-    for (const video of result.items) videos.set(video.id, mode === "shorts" ? { ...video, isShort: true } : video);
+    const items = !more && mode === "home" && day !== null ? rotateHomeRecommendations(result.items, day, "popular") : result.items;
+    for (const video of items) videos.set(video.id, mode === "shorts" ? { ...video, isShort: true } : video);
     const updated = [...videos.values()];
     const limit = day === null ? updated.length : youtube.items.length + 24;
     youtube.items = updated.slice(0, limit);
@@ -682,8 +707,8 @@ function makeNextRow(video) {
   } else {
     details.append(element("small", "", video.author));
   }
-  const stats = [video.views != null ? `${number.format(video.views)} lượt xem` : "", video.date].filter(Boolean);
-  if (stats.length) details.append(element("small", "", stats.join(" · ")));
+  const metadata = videoMetadata(video, "small", "next-meta");
+  if (metadata) details.append(metadata);
   row.append(button, details);
   return row;
 }
@@ -792,7 +817,8 @@ byId("watch-copy-link").addEventListener("click", async () => {
 });
 byId("player-share").addEventListener("click", async () => {
   if (!activeVideo?.videoId) return;
-  const shared = new URL(location.href);
+  const shared = new URL(window.KhaiIdentity ? publicSiteUrl : location.href);
+  shared.searchParams.delete("channel");
   shared.searchParams.set("v", activeVideo.videoId);
   if (activeVideo.isShort) shared.searchParams.set("short", "1");
   else shared.searchParams.delete("short");

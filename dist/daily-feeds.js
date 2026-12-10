@@ -3,9 +3,30 @@ import { getYouTubeVideos } from "./youtube.js";
 const dayLength = 86400000;
 const vietnamOffset = 7 * 3600000;
 const feeds = new Map();
+const homeOffsets = new Map();
 
 export function feedDay() {
   return Math.floor((Date.now() + vietnamOffset) / dayLength);
+}
+
+export function rotateHomeRecommendations(items, day, section) {
+  if (items.length < 2) return items;
+  const active = homeOffsets.get(section);
+  if (active?.day === day) return [...items.slice(active.offset), ...items.slice(0, active.offset)];
+  const storageKey = `khaiyoutube.home-offset.${section}`;
+  let offset = 0;
+  try {
+    const previous = JSON.parse(sessionStorage.getItem(storageKey));
+    if (previous?.day === day && Number.isInteger(previous.offset)) {
+      const step = Math.min(11, Math.max(1, Math.floor(items.length / 2)));
+      offset = (previous.offset + step) % items.length;
+    }
+    sessionStorage.setItem(storageKey, JSON.stringify({ day, offset }));
+  } catch {
+    offset = Math.floor(Math.random() * items.length);
+  }
+  homeOffsets.set(section, { day, offset });
+  return [...items.slice(offset), ...items.slice(0, offset)];
 }
 
 export function loadDailyFeed(mode, day, pageToken = "", signal) {
@@ -18,7 +39,7 @@ export function loadDailyFeed(mode, day, pageToken = "", signal) {
 
   const inMemory = feeds.get(mode);
   if (inMemory?.day === day) return inMemory.promise;
-  const storageKey = `khaiyoutube.daily-feed.${mode}`;
+  const storageKey = `khaiyoutube.daily-feed.v2.${mode}`;
   try {
     const cached = JSON.parse(localStorage.getItem(storageKey));
     if (cached?.day === day && Array.isArray(cached.items) && typeof cached.next === "string") {
