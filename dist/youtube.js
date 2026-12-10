@@ -1,10 +1,12 @@
 import { readStored } from "./storage.js";
 import { publicSiteUrl } from "./config.js";
+import { classifyYouTubeResponse, keyCooldown } from "./youtube-errors.js";
 
 const keyStore = "khaiyoutube.youtube-keys";
 const quotaCalendar = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", dateStyle: "short" });
 let memory = { keys: [], next: 0, history: [], checks: {}, usage: null };
 let memoryOnly = false;
+const personalCooldowns = new Map();
 const keyPattern = /^[A-Za-z0-9_-]{20,128}$/;
 const videoIdPattern = /^[A-Za-z0-9_-]{11}$/;
 const entities = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">" };
@@ -25,6 +27,7 @@ export const keyStatus = {
   ok: { label: "OK", tone: "ok" },
   quota: { label: "Hết hạn mức", tone: "warning" },
   rate: { label: "Tạm giới hạn tốc độ", tone: "warning" },
+  "key-rate": { label: "Key tạm bị giới hạn", tone: "warning" },
   invalid: { label: "Key không hợp lệ", tone: "error" },
   disabled: { label: "Chưa bật YouTube Data API", tone: "error" },
   restricted: { label: "Google từ chối quyền truy cập", tone: "error" },
@@ -56,6 +59,9 @@ export function saveKeys(value) {
     const previous = state();
     const unchanged = keys.length === previous.keys.length && keys.every((key, index) => key === previous.keys[index]);
     const history = [...new Set([...previous.history, ...keys])];
+    for (const key of personalCooldowns.keys()) {
+      if (!keys.includes(key)) personalCooldowns.delete(key);
+    }
     const persisted = storeState({ ...previous, keys, next: unchanged ? previous.next : 0, history });
     return { count: keys.length, persisted };
   });
@@ -144,25 +150,6 @@ function normalize(item) {
   };
 }
 
-function classifyResponse(data, status, endpoint) {
-  if (status >= 200 && status < 300 && Array.isArray(data?.items)) return "ok";
-  const error = data?.error;
-  const reasons = [...(error?.errors ?? []), ...(error?.details ?? [])].map(detail => detail.reason).join(" ");
-  const evidence = `${reasons} ${error?.message || ""}`;
-  if (/quota.?exceeded|daily.?limit|exceeded.*quota|quota.*exceeded/i.test(evidence)) return "quota";
-  if (status === 429 || /rate.?limit|resource_exhausted/i.test(evidence)) return "rate";
-  if (status === 401 || /key.?invalid|api key not valid|invalid api key|key expired/i.test(evidence)) return "invalid";
-  if (/access.?not.?configured|service_disabled|api has not been used|api.*disabled/i.test(evidence)) return "disabled";
-  if (/commentsdisabled/i.test(evidence)) return "comments-disabled";
-  if (endpoint === "liveChat/messages") {
-    if (/live.?chat.?ended/i.test(evidence)) return "chat-ended";
-    if (/live.?chat.?(disabled|not.?found)/i.test(evidence) || data.error?.errors?.[0]?.reason === "forbidden") return "chat-unavailable";
-  }
-  if (status === 404 || /videoChartNotFound/i.test(evidence)) return "unavailable";
-  if (status === 403 || /referr?er|permission.denied|api_key.*blocked/i.test(evidence)) return "restricted";
-  return "unknown";
-}
-
 function recordResult(key, endpoint, code) {
   return lockKeys(() => {
     const config = state();
@@ -192,7 +179,7 @@ async function requestYoutube(endpoint, params, key, signal) {
       AbortSignal.any([AbortSignal.timeout(12000), ...(signal ? [signal] : [])]) : signal;
     const response = await fetch(url, { headers: { "X-Goog-Api-Key": key }, cache: "no-store", signal: deadline });
     data = await response.json().catch(() => ({}));
-    code = classifyResponse(data, response.status, endpoint);
+    code = classifyYouTubeResponse(data, response.status, endpoint);
   } catch (error) {
     if (signal?.aborted) throw error;
     code = "network";
@@ -210,6 +197,7 @@ export async function checkYoutubeKey(key, signal) {
 
 const backendMessages = { quota: "Hạn mức dự án YouTube đã hết. Hãy thử lại sau khi quota được cấp lại.", rate: "Tạm giới hạn tốc độ. Hãy thử lại sau.", "no-key": "Không còn key máy chủ khả dụng. Vui lòng thử lại sau.", unconfigured: "Máy chủ chưa được cấu hình API key. Có thể dùng key cá nhân trong Cài đặt.", network: "Không kết nối được YouTube. Hãy thử lại.", "comments-disabled": "Chủ video đã tắt bình luận.", "chat-ended": "Buổi trò chuyện đã kết thúc.", "chat-unavailable": "Trò chuyện trực tiếp không khả dụng.", unavailable: "Nội dung này hiện không khả dụng." };
 async function requestWithNextKey(endpoint, params, signal) {
+  if (signal?.aborted) throw signal.reason;
   if (getApiMode() === "server") {
     await recordUsage(endpoint, signal);
     const url = new URL("/api/youtube", backendOrigin);
@@ -225,12 +213,23 @@ async function requestWithNextKey(endpoint, params, signal) {
   for (let offset = 0; offset < config.keys.length; offset++) {
     const index = (config.next + offset) % config.keys.length;
     const key = config.keys[index];
+    if ((personalCooldowns.get(key) || 0) > Date.now() || !listKeys().includes(key)) continue;
     const {code,data} = await requestYoutube(endpoint,params,key,signal);
+    const delay = keyCooldown(code);
+    if (delay) personalCooldowns.set(key, Date.now() + delay);
+    if (code === "ok" || delay) {
+      await lockKeys(() => {
+        const current = state();
+        const keyIndex = current.keys.indexOf(key);
+        if (keyIndex < 0 || (delay && current.next !== keyIndex)) return;
+        const next = code === "ok" ? keyIndex : (keyIndex + 1) % current.keys.length;
+        if (next !== current.next) storeState({ ...current, next });
+      }, signal);
+    }
     if (code === "ok") {
-      await lockKeys(() => { const current = state(); const i = current.keys.indexOf(key); if (i >= 0) storeState({...current,next:i}); },signal);
       return data;
     }
-    if (!["invalid","disabled","restricted"].includes(code)) throw Object.assign(new Error(backendMessages[code] || keyStatus[code]?.label || "Lỗi YouTube API"), {code});
+    if (!delay) throw Object.assign(new Error(backendMessages[code] || keyStatus[code]?.label || "Lỗi YouTube API"), {code});
   }
   throw Object.assign(new Error("Không còn key cá nhân khả dụng."), {code:"no-key"});
 }

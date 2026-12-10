@@ -9,3 +9,37 @@ test('project quota stops immediately',async()=>{let n=0;const pool=createPool([
 test('key-level quota failover',async()=>{const pool=createPool(['1','2'],{request:async(e,p,k)=>k==='1'?error('keyQuotaExceeded'):ok});assert.equal((await pool.run('videos',{})).code,'ok')});
 test('all keys fail once',async()=>{let n=0;const pool=createPool(['1','2','3'],{request:async()=>{n++;return error('keyInvalid')}});assert.equal((await pool.run('videos',{})).code,'no-key');assert.equal(n,3);await pool.run('videos',{});assert.equal(n,3)});
 test('content error does not rotate',async()=>{let n=0;const pool=createPool(['1','2'],{request:async()=>{n++;return error('commentsDisabled')}});assert.equal((await pool.run('commentThreads',{})).code,'comments-disabled');assert.equal(n,1)});
+
+test('expired, restricted and key-specific throttled credentials advance in order', async () => {
+  const calls = [];
+  const failures = {
+    first: error('API_KEY_EXPIRED', 400),
+    second: error('API_KEY_HTTP_REFERRER_BLOCKED'),
+    third: error('API_KEY_RATE_LIMIT_EXCEEDED', 429)
+  };
+  const pool = createPool(['first', 'second', 'third', 'fourth'], {
+    request: async (endpoint, params, key) => {
+      calls.push(key);
+      return failures[key] || ok;
+    }
+  });
+  assert.equal((await pool.run('search', {})).code, 'ok');
+  assert.deepEqual(calls, ['first', 'second', 'third', 'fourth']);
+  calls.length = 0;
+  assert.equal((await pool.run('search', {})).code, 'ok');
+  assert.deepEqual(calls, ['fourth']);
+});
+
+test('search quota leaves the read bucket and active key available', async () => {
+  const calls = [];
+  const pool = createPool(['first', 'second'], {
+    request: async (endpoint, params, key) => {
+      calls.push([endpoint, key]);
+      return endpoint === 'search' ? error('quotaExceeded', 429) : ok;
+    }
+  });
+  assert.equal((await pool.run('search', {})).code, 'quota');
+  assert.equal((await pool.run('search', {})).code, 'quota');
+  assert.equal((await pool.run('playlistItems', {})).code, 'ok');
+  assert.deepEqual(calls, [['search', 'first'], ['playlistItems', 'first']]);
+});

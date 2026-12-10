@@ -277,6 +277,7 @@
       <section id="settings-view" class="settings-view" aria-labelledby="settings-title" hidden>
         <div class="section-heading"><h1 id="settings-title" tabindex="-1">Cài đặt</h1></div>
         <div class="settings-workspace">
+        <div class="settings-primary">
         <article class="settings-panel settings-api" aria-labelledby="youtube-api-title">
           <div class="settings-heading">
             <span class="settings-icon" data-icon="settings"></span>
@@ -319,17 +320,24 @@
                 <button type="submit" class="button primary">Lưu Key</button>
                 <button type="button" class="button subtle" id="youtube-import">Nạp từ tệp</button>
                 <input type="file" id="youtube-key-file" accept="text/plain,.txt" hidden>
-                <button type="button" class="button subtle" id="youtube-check-keys">Kiểm tra key YouTube</button>
-                <button type="button" class="button subtle" id="youtube-stop-check" hidden>Dừng kiểm tra</button>
                 <button type="button" class="button subtle" id="youtube-clear-keys">Xóa cấu hình</button>
               </div>
             </form>
           </section>
         </article>
-        <aside class="settings-panel settings-key-tools" aria-label="Lịch sử và hướng dẫn API key">
+        <article class="settings-panel settings-row settings-account" aria-labelledby="settings-account-title">
+          <div class="settings-heading">
+            <span class="settings-icon" data-icon="user"></span>
+            <div><h2 id="settings-account-title">Tài khoản Google</h2><p>Đăng nhập hoặc cấu hình OAuth.</p></div>
+          </div>
+          <button type="button" class="button subtle" id="settings-account">Quản lý tài khoản</button>
+        </article>
+        </div>
+        <aside class="settings-panel settings-key-tools" aria-label="Công cụ API key">
           <div class="api-tabs" role="tablist" aria-label="Công cụ API key">
             <button type="button" role="tab" id="api-tab-history" aria-selected="true" aria-controls="api-panel-history">Lịch sử key</button>
             <button type="button" role="tab" id="api-tab-guide" aria-selected="false" aria-controls="api-panel-guide" tabindex="-1">Hướng dẫn lấy key</button>
+            <button type="button" role="tab" id="api-tab-check" aria-selected="false" aria-controls="api-panel-check" tabindex="-1">Kiểm tra key</button>
           </div>
           <section id="api-panel-history" class="api-subpanel" role="tabpanel" aria-labelledby="api-tab-history">
             <div class="api-section-head"><h3 id="api-history-heading">Lịch sử key YouTube</h3><span id="youtube-history-count" class="key-badge"></span></div>
@@ -357,28 +365,25 @@
               <li>Mở <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">YouTube Data API v3</a>, chọn dự án Google Cloud của bạn rồi bật API.</li>
               <li>Trong <a href="https://console.cloud.google.com/apis/credentials">Thông tin xác thực</a>, chọn <strong>Tạo thông tin đăng nhập → Khóa API</strong>.</li>
               <li>Giới hạn key cho YouTube Data API v3. Nếu dùng giới hạn theo trang web, thêm địa chỉ Khai-Youtube bạn đang dùng.</li>
-              <li>Dán mỗi key vào một dòng trong ô <strong>API key</strong>, rồi chọn <strong>Kiểm tra key YouTube</strong>.</li>
+              <li>Dán mỗi key vào một dòng trong ô <strong>API key</strong>, rồi mở tab <strong>Kiểm tra key</strong> để kiểm tra.</li>
             </ol>
             <p class="dialog-note">Giữ API key trong Cài đặt trên thiết bị. Kết quả kiểm tra phân biệt lỗi key, quyền truy cập và hạn mức.</p>
           </section>
-        <details class="api-key-health" id="youtube-health">
-          <summary>
-            <strong>Kết quả kiểm tra key</strong>
-            <span id="youtube-next-key" class="key-badge" hidden></span>
-          </summary>
-          <p id="youtube-health-empty" class="dialog-note">Chưa có API key để kiểm tra.</p>
-          <p id="youtube-health-note" class="dialog-note" hidden>Mỗi lần kiểm tra gửi tối đa hai yêu cầu mỗi key cho Google. Kết quả ghi nhận lúc kiểm tra.</p>
-          <p id="youtube-check-progress" class="form-status" role="status" hidden></p>
-          <div id="youtube-check-results" class="key-list"></div>
-        </details>
+          <section id="api-panel-check" class="api-subpanel" role="tabpanel" aria-labelledby="api-tab-check" hidden>
+            <div class="api-section-head">
+              <h3>Kết quả kiểm tra key</h3>
+              <span id="youtube-next-key" class="key-badge" hidden></span>
+            </div>
+            <p id="youtube-health-empty" class="dialog-note">Chưa có API key để kiểm tra.</p>
+            <p id="youtube-health-note" class="dialog-note" hidden>Mỗi lần kiểm tra gửi tối đa hai yêu cầu cho Google trên mỗi key.</p>
+            <div class="dialog-actions">
+              <button type="button" class="button primary" id="youtube-check-keys">Kiểm tra key YouTube</button>
+              <button type="button" class="button subtle" id="youtube-stop-check" hidden>Dừng kiểm tra</button>
+            </div>
+            <p id="youtube-check-progress" class="form-status" role="status" hidden></p>
+            <div id="youtube-check-results" class="key-list"></div>
+          </section>
         </aside>
-        <article class="settings-panel settings-row settings-account">
-          <div class="settings-heading">
-            <span class="settings-icon" data-icon="user"></span>
-            <div><h2>Tài khoản Google</h2><p>Đăng nhập hoặc cấu hình OAuth.</p></div>
-          </div>
-          <button type="button" class="button subtle" id="settings-account">Quản lý tài khoản</button>
-        </article>
         </div>
       </section>
       <footer>Khai-Youtube <span>•</span> <button type="button" class="text-button" id="credits-button" data-help>Quyền riêng tư</button><span class="mobile-about"><span>•</span> <button type="button" class="text-button" data-about-label data-help>Thông tin</button></span></footer>

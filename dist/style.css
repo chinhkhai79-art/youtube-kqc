@@ -393,11 +393,9 @@ body:has(.player-expanded) { overflow: hidden; }
 #channel-more, #comment-more { margin-top: 13px; }
 
 .settings-view { max-width: 1320px; }
-.settings-workspace { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); grid-template-areas: "api results" "account results"; align-items: start; gap: 14px 20px; }
-.settings-api { grid-area: api; }
-.settings-key-tools { grid-area: results; }
-.settings-account { grid-area: account; }
-.settings-workspace > .settings-panel { min-width: 0; margin-bottom: 0; }
+.settings-workspace { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; gap: 14px 20px; }
+.settings-primary { display: grid; gap: 14px; min-width: 0; }
+.settings-workspace .settings-panel { min-width: 0; margin-bottom: 0; }
 .settings-panel { background: var(--paper); border: 1px solid var(--line); padding: 20px; border-radius: 13px; margin-bottom: 13px; }
 .settings-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .settings-heading { display: flex; align-items: flex-start; gap: 10px; }
@@ -405,7 +403,7 @@ body:has(.player-expanded) { overflow: hidden; }
 .settings-heading h2 { font-size: 1.02rem; line-height: 1.4; }
 .settings-heading p { margin-top: 2px; font-size: .82rem; line-height: 1.5; color: var(--muted); }
 .settings-heading > .key-badge { margin-left: auto; white-space: nowrap; }
-.api-tabs { display: flex; gap: 6px; margin-bottom: 13px; padding: 3px 3px 8px; overflow-x: auto; border-bottom: 1px solid var(--line); }
+.api-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 13px; padding: 3px 3px 8px; border-bottom: 1px solid var(--line); }
 .api-tabs button { flex: none; border-radius: 7px; padding: 7px 9px; font-weight: 700; font-size: .8rem; color: var(--muted); }
 .api-tabs button[aria-selected="true"] { color: var(--on-accent); background: var(--accent); }
 .api-tabs button[aria-selected="false"]:hover { color: var(--ink); background: var(--raised); }
@@ -433,10 +431,6 @@ body:has(.player-expanded) { overflow: hidden; }
 .settings-panel .key-field-heading label { margin: 0; }
 .key-field-heading .button { min-height: 32px; flex: none; }
 .mask-keys { -webkit-text-security: disc; }
-.api-key-health { border-top: 1px solid var(--line); margin-top: 15px; padding-top: 9px; }
-.api-key-health summary { padding: 4px 0; font-size: .98rem; }
-.api-key-health summary::marker { color: var(--accent); }
-.api-key-health summary .key-badge { margin-inline-start: 7px; }
 #youtube-check-results:not(:empty), #youtube-key-history:not(:empty) { max-height: min(48vh, 500px); overflow-y: auto; padding-right: 4px; }
 .api-section-head { margin-bottom: 7px; }
 .api-section-head h3, .api-subpanel > h3 { font-size: .98rem; }
@@ -504,7 +498,7 @@ footer span { margin: 0 6px; }
 }
 @media (max-width: 1050px) {
   .settings-view { max-width: 780px; }
-  .settings-workspace { grid-template-columns: minmax(0, 1fr); grid-template-areas: "api" "results" "account"; }
+  .settings-workspace { grid-template-columns: minmax(0, 1fr); }
   .shell { --rail: 170px; }
   .topbar { grid-template-columns: minmax(166px, 1fr) minmax(170px, 460px) auto; padding-inline: 18px; gap: 12px; }
   .watch-layout { grid-template-columns: minmax(0, 2.1fr) minmax(244px, 1fr); gap: 14px; }

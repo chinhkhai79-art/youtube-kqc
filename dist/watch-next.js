@@ -57,7 +57,7 @@ function shuffle(items) {
 
 function mixChannels(items, video) {
   const groups = new Map();
-  for (const item of shuffle(items)) {
+  for (const item of items) {
     if (item.id === video.id || !item.channelId) continue;
     if (!groups.has(item.channelId)) groups.set(item.channelId, []);
     groups.get(item.channelId).push(item);
@@ -112,6 +112,14 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
   const followedUploads = new Map();
   let current;
 
+  function quotaSuggestions(watch) {
+    const words = topicWords([watch.video.title, ...(watch.video.tags || [])].join(" "));
+    const related = getCandidateVideos().filter(item => item.kind === "youtube" &&
+      [...topicWords(item.title)].some(word => words.has(word)));
+    const items = merge([...related, ...watch.channel.items], watch.video.id);
+    return (watch.tab === "all" ? mixChannels(items, watch.video) : items).slice(0, 30);
+  }
+
   function visibleItems(watch) {
     if (watch.queue?.tab === watch.tab) return watch.queue.items;
     if (watch.tab === "local") return watch.local;
@@ -127,7 +135,8 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
       const candidates = merge([...recent, ...related.items, ...channel.items, ...all.items, ...getCandidateVideos()], video.id);
       return personalVideos(candidates, library);
     }
-    return watch[watch.tab].items;
+    const suggestions = watch[watch.tab];
+    return suggestions.quota && !suggestions.items.length ? quotaSuggestions(watch) : suggestions.items;
   }
 
   function render() {
@@ -145,11 +154,13 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
     const visibleData = tab === "channel" ? channel : tab === "all" ? all : related;
     const loading = !carried && (visibleData.loading || (tab === "personal" && current.followedLoading));
     const error = !carried && visibleData.error;
+    const showingFallback = !carried && visibleData.quota && !visibleData.items.length && items.length && tab !== "personal";
     const hasKeys = hasYoutubeAccess();
     const empty = carried ? "Đã đến cuối danh sách xem tiếp." : tab === "channel" ? "Chưa tìm thấy video công khai khác của kênh." :
       tab === "personal" ? "Chưa có thêm video theo lịch sử và danh sách đã lưu." :
       "Chưa tìm thấy video cùng chủ đề.";
-    message.textContent = !items.length && loading ? "Đang tải video…" :
+    message.textContent = showingFallback ? "Đã hết lượt tìm kiếm. Đang hiển thị video từ kênh và gợi ý đã tải." :
+      !items.length && loading ? "Đang tải video…" :
       (items.length && tab === "personal" ? "" : error) ||
       (items.length ? "" : hasKeys || carried ? empty : "Thêm YouTube API key trong Cài đặt để tải video xem tiếp.");
     message.hidden = !message.textContent;
@@ -195,13 +206,18 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
         }
         if (mixed) {
           const previous = new Set(suggestions.items.map(item => item.id));
-          items = mixChannels(items.filter(item => !previous.has(item.id)), video);
+          items = mixChannels(shuffle(items.filter(item => !previous.has(item.id))), video);
         }
         suggestions.items = merge([...suggestions.items, ...items], watch.video.id);
       }
       suggestions.loaded = true;
+      suggestions.quota = false;
     } catch (error) {
       suggestions.error = error.message;
+      if (current === watch && error.code === "quota" && !suggestions.items.length) {
+        suggestions.quota = true;
+        await loadChannel(watch);
+      }
     } finally {
       suggestions.loading = false;
       if (current === watch) render();

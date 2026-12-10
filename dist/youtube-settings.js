@@ -23,14 +23,12 @@ export function setupYoutubeSettings(onChange) {
   const input = byId("youtube-keys");
   const importButton = byId("youtube-import");
   const keyFile = byId("youtube-key-file");
-  const health = byId("youtube-health");
   const settings = byId("settings-view");
   const selection = new Set();
   let check = null;
   let pasteFrame = 0;
   let showKeys = false;
   let confirmClear = false;
-  health.open = false;
   const mode = byId("youtube-api-mode");
   mode.querySelector(`input[value="${getApiMode()}"]`).checked = true;
   mode.addEventListener("change", event => {
@@ -169,12 +167,16 @@ export function setupYoutubeSettings(onChange) {
   }
 
   async function runCheck() {
-    if (check || !await saveInput() || check) return;
+    if (check) return;
+    if (!await saveInput()) {
+      progress(byId("youtube-key-status").textContent);
+      return;
+    }
+    if (check) return;
     const keys = getKeyConfiguration().keys;
     const controller = new AbortController();
     check = controller;
     refresh();
-    health.open = true;
     let done = 0;
     try {
       for (const key of keys) {
@@ -208,7 +210,8 @@ export function setupYoutubeSettings(onChange) {
       let next;
       if (event.key === "Home") next = tabs[0];
       else if (event.key === "End") next = tabs.at(-1);
-      else if (event.key === "ArrowLeft" || event.key === "ArrowRight") next = tabs[1 - index];
+      else if (event.key === "ArrowLeft") next = tabs[(index + tabs.length - 1) % tabs.length];
+      else if (event.key === "ArrowRight") next = tabs[(index + 1) % tabs.length];
       if (!next) return;
       event.preventDefault();
       showPanel(next);

@@ -22,7 +22,7 @@
 
 `vercel.json` cấu hình website tĩnh với thư mục đầu ra `dist`. Repo GitHub dùng nhánh `main` làm nguồn production cho dự án Vercel hiện có. [Mã nguồn](https://github.com/chinhkhai79-art/youtube-kqc) · [Website](https://khai-youtube.vercel.app/)
 
-Trong **Settings → Environment Variables**, đặt Secret `YOUTUBE_API_KEYS` cho **Production**. Nhập key của cùng một dự án Google Cloud theo thứ tự ưu tiên, mỗi key một dòng hoặc ngăn bằng dấu phẩy. Sau khi đổi biến, triển khai lại và kiểm tra `/api/youtube?endpoint=status`. Máy chủ giữ key đang hoạt động, chuyển tuần tự khi gặp lỗi riêng của key và báo lại khi dự án hết quota.
+Trong **Settings → Environment Variables**, đặt Secret `YOUTUBE_API_KEYS` cho **Production**. Nhập key của cùng một dự án Google Cloud theo thứ tự ưu tiên, mỗi key một dòng hoặc ngăn bằng dấu phẩy. Sau khi đổi biến, triển khai lại và kiểm tra `/api/youtube?endpoint=status`. Máy chủ và chế độ key cá nhân giữ key đang hoạt động, chuyển sang key kế tiếp khi gặp lỗi riêng của key và quay về đầu danh sách sau key cuối. Khi hết lượt tìm kiếm chung của dự án, **Xem tiếp** dùng video của kênh hoặc gợi ý đã tải nếu có.
 
 Để xem trước cục bộ, chạy `python -m http.server 8742 --directory dist` từ thư mục gốc rồi mở [localhost](http://localhost:8742/).
 
@@ -31,7 +31,7 @@ Gói Hobby dành cho dự án cá nhân phi thương mại theo [điều kiện 
 ## API key tìm video YouTube
 
 1. Bật **YouTube Data API v3** trong Google Cloud. Tạo API key chỉ cấp quyền cho API này. Với key dùng trên web, có thể giới hạn theo địa chỉ website Vercel trong phần **Website restrictions**.
-2. Trong web hoặc APK, vào **Cài đặt → YouTube Data API**. Dán mỗi key trên một dòng để tự lưu danh sách hợp lệ. Chọn **Kiểm tra key YouTube** để xem trạng thái đọc và tìm kiếm theo từng key.
+2. Trong web hoặc APK, vào **Cài đặt → YouTube Data API**. Dán mỗi key trên một dòng để tự lưu danh sách hợp lệ. Mở tab **Kiểm tra key** ở khung công cụ và chọn **Kiểm tra key YouTube** để xem trạng thái đọc và tìm kiếm theo từng key.
 3. Tìm theo từ khóa, mở danh sách phổ biến hoặc tải trang kết quả tiếp theo. Mặc định dùng backend Vercel; chế độ cá nhân giữ key đang hoạt động và chuyển tuần tự khi lỗi xác thực. Ô nhập bỏ dòng trống và key trùng.
 
 Chỉ nhập key thuộc cùng dự án Google Cloud. Nếu Google từ chối hoặc báo hết quota, ứng dụng hiển thị lỗi. Bạn có thể kiểm tra hạn mức hoặc xin tăng quota trong Google Cloud. Dùng **Nạp từ tệp** để điền danh sách từ tệp TXT, mỗi dòng một key, rồi chọn **Lưu Key**. API key nằm trên thiết bị và được gửi tới Google để truy vấn dữ liệu. Đăng nhập Google được cấu hình riêng bằng OAuth Client ID. [Tài liệu YouTube Data API](https://developers.google.com/youtube/data/getting-started) · [Hạn mức và kiểm tra tuân thủ](https://developers.google.com/youtube/data/guides/quota_and_compliance_audits)
