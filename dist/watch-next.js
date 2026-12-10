@@ -102,8 +102,8 @@ function personalVideos(items, library) {
     .sort((a, b) => b.published - a.published || b.score - a.score).map(entry => entry.video);
 }
 
-function prioritizeLandscape(items, video) {
-  return video.isShort ? items : items.filter(item => !item.isShort).concat(items.filter(item => item.isShort));
+function landscapeFirst(items) {
+  return items.filter(item => !item.isShort).concat(items.filter(item => item.isShort));
 }
 
 export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabChange = () => {}) {
@@ -122,16 +122,16 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
     const related = getCandidateVideos().filter(item => item.kind === "youtube" &&
       [...topicWords(item.title)].some(word => words.has(word)));
     const items = merge([...related, ...watch.channel.items], watch.video.id);
-    return watch.tab === "all" ? mixChannels(items, watch.video) : prioritizeLandscape(items, watch.video).slice(0, 30);
+    return watch.tab === "all" ? mixChannels(items, watch.video) : landscapeFirst(items).slice(0, 30);
   }
 
   function visibleItems(watch) {
     if (watch.tab === "all") {
       const all = watch.all;
       const items = all.quota ? merge([...all.items, ...quotaSuggestions(watch)], watch.video.id) : all.items;
-      return prioritizeLandscape(items.filter(item => !all.excluded.has(item.id)), watch.video);
+      return landscapeFirst(items.filter(item => !all.excluded.has(item.id)));
     }
-    if (watch.queue?.tab === watch.tab) return watch.queue.items;
+    if (watch.queue?.tab === watch.tab) return landscapeFirst(watch.queue.items);
     if (watch.tab === "local") return watch.local;
     if (watch.tab === "personal") {
       const { related, channel, all, video } = watch;
@@ -143,10 +143,10 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
           return published <= now && published >= now - recentUploadAge;
         });
       const candidates = merge([...recent, ...related.items, ...channel.items, ...all.items, ...getCandidateVideos()], video.id);
-      return prioritizeLandscape(personalVideos(candidates, library), video).slice(0, 15);
+      return landscapeFirst(personalVideos(candidates, library)).slice(0, 15);
     }
     const suggestions = watch[watch.tab];
-    return suggestions.quota && !suggestions.items.length ? quotaSuggestions(watch) : prioritizeLandscape(suggestions.items, watch.video);
+    return suggestions.quota && !suggestions.items.length ? quotaSuggestions(watch) : landscapeFirst(suggestions.items);
   }
 
   function render() {
@@ -180,7 +180,16 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabCha
     label.textContent = author;
     label.parentElement.title = author;
     tabs.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.nextTab === tab)));
-    list.replaceChildren(...(tab === "all" ? items.slice(0, all.limit) : items).map(makeRow));
+    const page = tab === "all" ? items.slice(0, all.limit) : items;
+    const rows = page.map(makeRow);
+    const portraitStart = page.findIndex(item => item.isShort);
+    if (portraitStart > 0) {
+      const heading = document.createElement("h3");
+      heading.className = "next-format-heading";
+      heading.textContent = "Video dọc";
+      rows.splice(portraitStart, 0, heading);
+    }
+    list.replaceChildren(...rows);
     const canLoad = tab === "all" && all.quota ? !channel.loaded || Boolean(channel.next || channel.error) :
       Boolean(visibleData.next || error);
     more.hidden = carried || tab === "personal" || (!(tab === "all" && items.length > all.limit) && !(hasKeys && canLoad));

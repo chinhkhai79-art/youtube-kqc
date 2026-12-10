@@ -370,6 +370,10 @@ body:has(.player-expanded) { overflow: hidden; }
 #next-status { margin: 2px 0 9px; }
 #next-more { display: flex; width: fit-content; margin: 10px auto 0; }
 #next-list { display: grid; gap: 6px; }
+.next-format-heading {
+  grid-column: 1 / -1; margin: 6px 0 0; padding: 8px 6px 2px;
+  border-top: 1px solid var(--line); color: var(--muted); font-size: .8rem; font-weight: 700;
+}
 .next-row {
   display: grid; grid-template-columns: minmax(70px,.92fr) minmax(0,1.1fr);
   gap: 9px; align-items: start; padding: 6px; border-radius: 8px; width: 100%;
