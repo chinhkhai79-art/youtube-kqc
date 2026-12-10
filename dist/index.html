@@ -101,7 +101,10 @@
       <section id="watch-view" aria-labelledby="player-title" hidden>
         <div class="watch-header">
           <button type="button" class="button back-button" id="watch-back" aria-label="Quay lại danh sách"><span data-icon="back"></span><span>Quay lại</span></button>
-          <button type="button" class="button back-button" id="watch-copy-link" aria-label="Sao chép liên kết video" title="Sao chép liên kết video" hidden><span data-icon="copy"></span></button>
+          <div id="watch-link" class="watch-link" hidden>
+            <button type="button" class="button back-button" id="watch-copy-link" aria-label="Sao chép liên kết video" title="Sao chép liên kết video"><span data-icon="copy"></span></button>
+            <a id="watch-video-link" target="_blank" rel="noopener noreferrer"></a>
+          </div>
           <span class="source-tag" id="player-source" hidden></span>
           <span id="watch-copy-status" class="watch-copy-status" role="status" hidden></span>
         </div>
@@ -132,11 +135,6 @@
                   </div>
                 </div>
                 <div class="player-settings" id="player-settings" role="group" aria-label="Cài đặt phát" hidden>
-                  <div class="player-setting">
-                    <span class="player-setting-title"><span data-icon="video"></span>Chất lượng</span>
-                    <strong id="player-quality"></strong>
-                    <p id="player-quality-note" hidden></p>
-                  </div>
                   <div class="player-setting">
                     <label class="player-setting-title" for="player-speed"><span data-icon="speed"></span>Tốc độ</label>
                     <select id="player-speed">

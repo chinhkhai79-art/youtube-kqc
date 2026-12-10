@@ -300,7 +300,7 @@ export function setupWatchData(updateVideo, updateChannel, openChannel) {
   };
 }
 
-export function setupChannelPage(makeCard, goBack, isFollowed, toggleFollow) {
+export function setupChannelPage(makeCard, goBack, isFollowed, toggleFollow, onSelectionChange = () => {}) {
   let active;
   const cards = byId("channel-cards");
   const more = byId("channel-more");
@@ -414,30 +414,36 @@ export function setupChannelPage(makeCard, goBack, isFollowed, toggleFollow) {
     else load(channel);
   }
 
+  function changeSelection() {
+    const { tab, order, event, query } = active;
+    select(active);
+    onSelectionChange({ tab, order, event, query });
+  }
+
   tabs.forEach(button => button.addEventListener("click", () => {
     if (!active?.data) return;
     const tab = button.dataset.channelTab;
     if (tab !== active.tab) {
       active.tab = tab;
-      select(active);
+      changeSelection();
     }
     if (tab === "search") searchInput.focus();
   }));
   orders.forEach(button => button.addEventListener("click", () => {
     if (!active?.data || active.order === button.dataset.channelOrder) return;
     active.order = button.dataset.channelOrder;
-    select(active);
+    changeSelection();
   }));
   events.forEach(button => button.addEventListener("click", () => {
     if (!active?.data || active.event === button.dataset.channelEvent) return;
     active.event = button.dataset.channelEvent;
-    select(active);
+    changeSelection();
   }));
   search.addEventListener("submit", event => {
     event.preventDefault();
     if (!active?.data || active.tab !== "search") return;
     active.query = searchInput.value.trim();
-    select(active);
+    changeSelection();
   });
 
   byId("channel-about-tab").addEventListener("click", () => {
@@ -475,10 +481,16 @@ export function setupChannelPage(makeCard, goBack, isFollowed, toggleFollow) {
 
   return {
     close,
-    async open(channelId, fallback) {
+    async open(channelId, fallback, selection = {}) {
       close();
       const controller = new AbortController();
-      const channel = { controller, signal: controller.signal, tab: "videos", order: "latest", event: "live", query: "" };
+      const channel = {
+        controller, signal: controller.signal,
+        tab: ["live", "search"].includes(selection.tab) ? selection.tab : "videos",
+        order: ["popular", "oldest"].includes(selection.order) ? selection.order : "latest",
+        event: selection.event === "completed" ? "completed" : "live",
+        query: selection.query || ""
+      };
       active = channel;
       const title = byId("channel-title");
       title.textContent = fallback || "Kênh YouTube";
@@ -489,7 +501,7 @@ export function setupChannelPage(makeCard, goBack, isFollowed, toggleFollow) {
       preview.hidden = true;
       actions.hidden = true;
       browser.hidden = true;
-      searchInput.value = "";
+      searchInput.value = channel.query;
       byId("channel-description").textContent = "";
       byId("channel-facts").replaceChildren();
       byId("channel-source").textContent = "";

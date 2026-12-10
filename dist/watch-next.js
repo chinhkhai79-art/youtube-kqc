@@ -98,10 +98,14 @@ function personalVideos(items, library) {
       const recent = library.followed[video.channelId] && published <= now && published >= now - recentUploadAge;
       return { video, published: recent ? published : 0, score: score(video) };
     })
-    .sort((a, b) => b.published - a.published || b.score - a.score).map(entry => entry.video).slice(0, 15);
+    .sort((a, b) => b.published - a.published || b.score - a.score).map(entry => entry.video);
 }
 
-export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
+function prioritizeLandscape(items, video) {
+  return video.isShort ? items : items.filter(item => !item.isShort).concat(items.filter(item => item.isShort));
+}
+
+export function setupWatchNext(makeRow, getLibrary, getCandidateVideos, onTabChange = () => {}) {
   const byId = id => document.getElementById(id);
   const container = byId("watch-next");
   const controls = byId("next-filters");
@@ -117,7 +121,7 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
     const related = getCandidateVideos().filter(item => item.kind === "youtube" &&
       [...topicWords(item.title)].some(word => words.has(word)));
     const items = merge([...related, ...watch.channel.items], watch.video.id);
-    return (watch.tab === "all" ? mixChannels(items, watch.video) : items).slice(0, 30);
+    return prioritizeLandscape(watch.tab === "all" ? mixChannels(items, watch.video) : items, watch.video).slice(0, 30);
   }
 
   function visibleItems(watch) {
@@ -133,10 +137,10 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
           return published <= now && published >= now - recentUploadAge;
         });
       const candidates = merge([...recent, ...related.items, ...channel.items, ...all.items, ...getCandidateVideos()], video.id);
-      return personalVideos(candidates, library);
+      return prioritizeLandscape(personalVideos(candidates, library), video).slice(0, 15);
     }
     const suggestions = watch[watch.tab];
-    return suggestions.quota && !suggestions.items.length ? quotaSuggestions(watch) : suggestions.items;
+    return suggestions.quota && !suggestions.items.length ? quotaSuggestions(watch) : prioritizeLandscape(suggestions.items, watch.video);
   }
 
   function render() {
@@ -310,7 +314,11 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
     render();
   }
 
-  tabs.forEach(button => button.addEventListener("click", () => select(button.dataset.nextTab)));
+  tabs.forEach(button => button.addEventListener("click", () => {
+    if (!current || current.tab === button.dataset.nextTab) return;
+    select(button.dataset.nextTab);
+    onTabChange(current.tab);
+  }));
   more.addEventListener("click", () => {
     if (!current || current.queue?.tab === current.tab) return;
     if (current.tab === "channel") loadChannel(current, Boolean(current.channel.next));
@@ -340,7 +348,7 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
       loadFollowed(current);
       render();
     },
-    open(video, source, localVideos, continuation) {
+    open(video, source, localVideos, continuation, tab = continuation?.tab || "related") {
       close();
       const youtube = video.kind === "youtube";
       controls.hidden = !youtube;
@@ -353,7 +361,7 @@ export function setupWatchNext(makeRow, getLibrary, getCandidateVideos) {
       }
       container.hidden = false;
       current = {
-        video, source, controller: new AbortController(), tab: continuation?.tab || "related", queue: continuation,
+        video, source, controller: new AbortController(), tab: tabs.some(button => button.dataset.nextTab === tab) ? tab : "related", queue: continuation,
         all: { items: [], loading: false, loaded: false, error: "", next: "" },
         related: { items: [], loading: false, loaded: false, error: "", next: "" },
         channel: { items: [], loading: false, loaded: false, error: "", next: "" }

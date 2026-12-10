@@ -1,8 +1,4 @@
 let iframeApi;
-const playbackQualities = {
-  tiny: "144p", small: "240p", medium: "360p", large: "480p",
-  hd720: "720p", hd1080: "1080p", hd1440: "1440p", hd2160: "2160p", highres: "Độ phân giải cao"
-};
 
 function loadIframeApi() {
   if (window.YT?.Player) return Promise.resolve(window.YT);
@@ -38,8 +34,7 @@ export function setupPlayback(onError, onEnded) {
   const speed = byId("player-speed");
   const settingsToggle = byId("player-settings-toggle");
   const settings = byId("player-settings");
-  const quality = byId("player-quality");
-  const qualityNote = byId("player-quality-note");
+  const settingsAutoplay = settings.querySelector("[data-autoplay-next]");
   const rateFormat = new Intl.NumberFormat("vi-VN");
   let controller = null;
   let source = null;
@@ -65,12 +60,6 @@ export function setupPlayback(onError, onEnded) {
 
   function updateSettings() {
     if (settings.hidden || !source) return;
-    const media = source.media;
-    const file = media instanceof HTMLVideoElement;
-    quality.textContent = file ? (media.videoHeight ? `${media.videoHeight}p` : "Đang tải") :
-      (playbackQualities[source.quality] || "Theo trình phát YouTube");
-    qualityNote.textContent = file ? "Độ phân giải của tệp." : "Đổi chất lượng bằng bánh răng trong khung YouTube.";
-    qualityNote.hidden = false;
     const rates = controller?.rates() || [1];
     const signature = rates.join(",");
     if (availableRates !== signature) {
@@ -82,7 +71,11 @@ export function setupPlayback(onError, onEnded) {
   function setSettings(open) {
     settings.hidden = !open;
     settingsToggle.setAttribute("aria-expanded", String(open));
-    if (open) update();
+    if (open) {
+      update();
+      (speed.disabled ? settingsAutoplay : speed).focus({ preventScroll: true });
+      settings.scrollIntoView({ block: "nearest" });
+    }
   }
 
   function update() {
@@ -204,6 +197,9 @@ export function setupPlayback(onError, onEnded) {
     update();
   });
   settingsToggle.addEventListener("click", () => setSettings(settings.hidden));
+  document.addEventListener("pointerdown", event => {
+    if (!settings.hidden && !settings.contains(event.target) && !settingsToggle.contains(event.target)) setSettings(false);
+  });
   speed.addEventListener("change", () => controller?.setRate(Number(speed.value)));
   fs.addEventListener("click", fullscreen);
   document.addEventListener("fullscreenchange", fullscreenLabel);
@@ -223,7 +219,7 @@ export function setupPlayback(onError, onEnded) {
 
   return {
     async attach(media, automatic = false) {
-      const active = { media, iframePlayer: null, quality: null, started: false, ended: false };
+      const active = { media, iframePlayer: null, started: false, ended: false };
       source = active;
       update();
       if (media instanceof HTMLVideoElement) {
@@ -276,11 +272,6 @@ export function setupPlayback(onError, onEnded) {
                 if (data === yt.PlayerState.ENDED) finish(active);
               },
               onPlaybackRateChange: update,
-              onPlaybackQualityChange: ({ data }) => {
-                if (source !== active) return;
-                active.quality = data;
-                updateSettings();
-              },
               onAutoplayBlocked: () => {
                 if (source === active) onError("Bấm Phát để tiếp tục.");
               },

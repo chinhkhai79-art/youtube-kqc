@@ -19,7 +19,7 @@ function statusTag(label, check) {
   return element("span", `${label} · ${status.label}`, `key-badge tone-${status.tone}`);
 }
 
-export function setupYoutubeSettings(onChange) {
+export function setupYoutubeSettings(onChange, onTabChange = () => {}) {
   const input = byId("youtube-keys");
   const importButton = byId("youtube-import");
   const keyFile = byId("youtube-key-file");
@@ -205,7 +205,10 @@ export function setupYoutubeSettings(onChange) {
     if (event.inputType === "insertFromPaste") schedulePasteSave();
   });
   tabs.forEach((tab, index) => {
-    tab.addEventListener("click", () => showPanel(tab));
+    tab.addEventListener("click", () => {
+      showPanel(tab);
+      onTabChange(tab.id);
+    });
     tab.addEventListener("keydown", event => {
       let next;
       if (event.key === "Home") next = tabs[0];
@@ -215,6 +218,7 @@ export function setupYoutubeSettings(onChange) {
       if (!next) return;
       event.preventDefault();
       showPanel(next);
+      onTabChange(next.id);
       next.focus();
     });
   });
@@ -264,7 +268,8 @@ export function setupYoutubeSettings(onChange) {
     await forgetKeyHistory(getKeyConfiguration().history);
   });
   window.addEventListener("khaiyoutube:key-state", () => { if (!settings.hidden) refresh(); });
-  return () => {
+  return selected => {
+    if (selected) showPanel(tabs.find(tab => tab.id === selected) || tabs[0]);
     const { keys } = getKeyConfiguration();
     input.value = keys.join("\n");
     if (!check) notice(keys.length ? `Đã lưu ${keys.length} key trên thiết bị này.` : "");
