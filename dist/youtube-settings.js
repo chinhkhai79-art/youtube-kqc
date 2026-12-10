@@ -1,4 +1,4 @@
-import { getApiMode, setApiMode, checkYoutubeKey, forgetKeyHistory, getDailyUsage, getKeyConfiguration, keyStatus, parseYouTubeKeys, saveKeys } from "./youtube.js";
+import { getApiMode, setApiMode, checkYoutubeKey, forgetKeyHistory, getDailyUsage, getKeyConfiguration, getServerKeyStatus, refreshServerKeyStatus, keyStatus, parseYouTubeKeys, saveKeys } from "./youtube.js";
 
 const dateFormat = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" });
 const byId = id => document.getElementById(id);
@@ -12,6 +12,15 @@ function element(tag, label, className) {
 
 function maskedKey(key) {
   return `${key.slice(0, 5)}••••${key.slice(-4)}`;
+}
+
+function showSourceKey(id, label, key) {
+  const status = byId(id);
+  if (!key) {
+    status.textContent = label;
+    return;
+  }
+  status.replaceChildren(`${label} key số ${key.number} · `, element("code", key.masked));
 }
 
 function statusTag(label, check) {
@@ -123,6 +132,13 @@ export function setupYoutubeSettings(onChange, onTabChange = () => {}) {
 
   function refresh() {
     const config = getKeyConfiguration();
+    const personalKey = config.keys[config.next];
+    const server = getServerKeyStatus();
+    const serverKey = server.lastUsed || server.preferred;
+    showSourceKey("api-personal-key", personalKey ? config.next === config.lastUsed ? "Vừa dùng" : "Ưu tiên" : "Chưa lưu key",
+      personalKey ? { number: config.next + 1, masked: maskedKey(personalKey) } : null);
+    showSourceKey("api-server-key", serverKey ? server.lastUsed ? "Vừa dùng" : "Ưu tiên" :
+      server.configured === false ? "Chưa cấu hình key" : "Chưa xác định key", serverKey);
     const usage = getDailyUsage();
     byId("quota-search").textContent = usage.search;
     byId("quota-read").textContent = usage.read;
@@ -136,7 +152,7 @@ export function setupYoutubeSettings(onChange, onTabChange = () => {}) {
     byId("youtube-health-note").hidden = !hasKeys;
     byId("youtube-check-keys").disabled = Boolean(check);
     importButton.disabled = Boolean(check);
-    byId("youtube-stop-check").hidden = !check;
+    byId("youtube-check-actions").hidden = !check;
     byId("youtube-clear-keys").disabled = Boolean(check);
     byId("youtube-api-form").querySelector('[type="submit"]').disabled = Boolean(check);
     input.readOnly = Boolean(check);
@@ -168,6 +184,9 @@ export function setupYoutubeSettings(onChange, onTabChange = () => {}) {
 
   async function runCheck() {
     if (check) return;
+    const tab = byId("api-tab-check");
+    showPanel(tab);
+    onTabChange(tab.id);
     if (!await saveInput()) {
       progress(byId("youtube-key-status").textContent);
       return;
@@ -177,6 +196,9 @@ export function setupYoutubeSettings(onChange, onTabChange = () => {}) {
     const controller = new AbortController();
     check = controller;
     refresh();
+    const heading = byId("youtube-check-heading");
+    heading.scrollIntoView({ block: "start" });
+    heading.focus({ preventScroll: true });
     let done = 0;
     try {
       for (const key of keys) {
@@ -274,5 +296,6 @@ export function setupYoutubeSettings(onChange, onTabChange = () => {}) {
     input.value = keys.join("\n");
     if (!check) notice(keys.length ? `Đã lưu ${keys.length} key trên thiết bị này.` : "");
     refresh();
+    refreshServerKeyStatus().then(() => { if (!settings.hidden) refresh(); });
   };
 }

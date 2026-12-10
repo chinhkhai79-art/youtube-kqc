@@ -636,14 +636,14 @@ function playYouTube(video, autoplay) {
   return frame;
 }
 
-function openVideo(video, continuation = null, automatic = false) {
+function openVideo(video, continuation = null, automatic = false, keepMinimized = false) {
   if (!activeVideo) {
     returnFocus = document.activeElement;
     returnScroll = window.scrollY;
   } else {
     saveProgress();
   }
-  if (!automatic) watchMinimized = false;
+  if (!automatic && !keepMinimized) watchMinimized = false;
   watchRoute = { depth: (watchRoute?.depth || 0) + 1, previousVideo: Boolean(activeVideo) };
   history.pushState(null, "");
   showVideo(video, continuation, "related", automatic);
@@ -677,7 +677,7 @@ function showVideo(video, continuation = null, tab = "related", automatic = fals
   }
   credit.hidden = !video.license;
   byId("player-details").hidden = !video.description && !video.license && video.kind !== "youtube";
-  byId("player-status").hidden = true;
+  showPlayerStatus("");
   byId("player-save").hidden = video.kind === "local";
   byId("player-share").hidden = video.kind !== "youtube";
   const external = byId("player-open-youtube");
@@ -1089,9 +1089,11 @@ window.khaiBack = () => {
 };
 
 function showPlayerStatus(message) {
-  const status = byId("player-status");
-  status.textContent = message;
-  status.hidden = !message;
+  for (const id of ["player-status", "mini-player-status"]) {
+    const status = byId(id);
+    status.textContent = message;
+    status.hidden = !message;
+  }
 }
 
 const autoNextKey = "khaiyoutube.autoplay-next";
@@ -1156,11 +1158,12 @@ async function playNextVideo(automatic = false) {
     }
     if (activeVideo !== video || closingWatch || (automatic && !autoNext)) return;
   }
-  if (next) openVideo(next.video, next.continuation, automatic);
+  if (next) openVideo(next.video, next.continuation, automatic, watchMinimized);
   else showPlayerStatus("Đã đến cuối danh sách xem tiếp.");
 }
 
 byId("player-next-video").addEventListener("click", () => playNextVideo());
+byId("mini-player-next").addEventListener("click", () => playNextVideo());
 const playback = setupPlayback(showPlayerStatus, () => {
   if (!autoNext || !activeVideo || closingWatch) return;
   if (activeVideo.kind === "youtube" || !document.hidden || document.documentElement.classList.contains("native-pip")) {

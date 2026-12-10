@@ -43,3 +43,47 @@ test('search quota leaves the read bucket and active key available', async () =>
   assert.equal((await pool.run('playlistItems', {})).code, 'ok');
   assert.deepEqual(calls, [['search', 'first'], ['playlistItems', 'first']]);
 });
+
+test('API reports masked preferred and successful keys without returning full credentials', async t => {
+  const first = 'mock_first_key_for_test_1111';
+  const second = 'mock_second_key_for_test_2222';
+  const previous = process.env.YOUTUBE_API_KEYS;
+  process.env.YOUTUBE_API_KEYS = [first, second].join(',');
+  let handle;
+  try {
+    ({ default: handle } = await import('../api/youtube.mjs'));
+  } finally {
+    if (previous === undefined) delete process.env.YOUTUBE_API_KEYS;
+    else process.env.YOUTUBE_API_KEYS = previous;
+  }
+
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, request) => {
+    const key = request.headers['X-Goog-Api-Key'];
+    calls.push(key);
+    const response = key === first ? error('keyInvalid', 400) : ok;
+    return Response.json(response.data, { status: response.status });
+  });
+
+  async function get(query) {
+    const response = {
+      headers: {},
+      setHeader(name, value) { this.headers[name] = value; },
+      status(code) { this.code = code; return this; },
+      json(payload) { this.payload = payload; return this; }
+    };
+    await handle({ method: 'GET', url: '/api/youtube?' + query, headers: { origin: 'https://app.khaiyoutube.android' } }, response);
+    for (const value of [first, second]) assert.ok(!JSON.stringify(response).includes(value));
+    assert.equal(response.code, 200);
+    return response;
+  }
+
+  assert.deepEqual((await get('endpoint=status')).payload, { configured: true, preferredKey: '1/2 mock_....1111' });
+  assert.deepEqual(calls, []);
+  const response = await get('endpoint=videos&part=id&chart=mostPopular');
+  assert.deepEqual(calls, [first, second]);
+  assert.deepEqual(response.payload, { items: [] });
+  assert.equal(response.headers['X-Khai-YouTube-Key'], '2/2 mock_....2222');
+  assert.equal(response.headers['Access-Control-Expose-Headers'], 'X-Khai-YouTube-Key');
+  assert.equal((await get('endpoint=status')).payload.preferredKey, '2/2 mock_....2222');
+});

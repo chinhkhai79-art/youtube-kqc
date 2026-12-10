@@ -4,7 +4,7 @@ import { classifyYouTubeResponse, keyCooldown } from "./youtube-errors.js";
 
 const keyStore = "khaiyoutube.youtube-keys";
 const quotaCalendar = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", dateStyle: "short" });
-let memory = { keys: [], next: 0, history: [], checks: {}, usage: null };
+let memory = { keys: [], next: 0, lastUsed: null, history: [], checks: {}, usage: null };
 let memoryOnly = false;
 const personalCooldowns = new Map();
 const keyPattern = /^[A-Za-z0-9_-]{20,128}$/;
@@ -19,6 +19,29 @@ export function setApiMode(mode) { sessionMode = mode === "personal" ? "personal
 export function hasYoutubeAccess() { return getApiMode() === "server" || listKeys().length > 0; }
 const backendOrigin = ["app.khaiyoutube.android", "app.khaiyoutube.ios"].includes(location.hostname) ||
   location.protocol === "file:" ? publicSiteUrl : location.origin;
+const serverKeys = { configured: null, preferred: null, lastUsed: null };
+
+function parseServerKey(value) {
+  const match = /^(\d{1,6})\/(\d{1,6}) ([A-Za-z0-9_-]{5})\.{4}([A-Za-z0-9_-]{4})$/.exec(value || "");
+  if (!match || Number(match[1]) < 1 || Number(match[1]) > Number(match[2])) return null;
+  return { number: Number(match[1]), masked: `${match[3]}••••${match[4]}` };
+}
+
+export function getServerKeyStatus() {
+  return { ...serverKeys };
+}
+
+export async function refreshServerKeyStatus(signal) {
+  try {
+    const response = await fetch(new URL("/api/youtube?endpoint=status", backendOrigin), { cache: "no-store", signal });
+    if (!response.ok) return;
+    const data = await response.json();
+    if (typeof data.configured !== "boolean") return;
+    serverKeys.configured = data.configured;
+    serverKeys.preferred = parseServerKey(data.preferredKey);
+    if (!data.configured) serverKeys.lastUsed = null;
+  } catch {}
+}
 export function listKeys() {
   return state().keys;
 }
@@ -62,7 +85,9 @@ export function saveKeys(value) {
     for (const key of personalCooldowns.keys()) {
       if (!keys.includes(key)) personalCooldowns.delete(key);
     }
-    const persisted = storeState({ ...previous, keys, next: unchanged ? previous.next : 0, history });
+    const persisted = storeState({
+      ...previous, keys, next: unchanged ? previous.next : 0, lastUsed: unchanged ? previous.lastUsed : null, history
+    });
     return { count: keys.length, persisted };
   });
 }
@@ -93,7 +118,8 @@ function state() {
         const next = Number.isSafeInteger(value.next) && value.next >= 0 ? value.next % Math.max(value.keys.length, 1) : 0;
         const history = Array.isArray(value.history) ? value.history.filter(key => typeof key === "string" && keyPattern.test(key)) : value.keys;
         const checks = value.checks && typeof value.checks === "object" ? value.checks : {};
-        return { keys: value.keys, next, history, checks, usage: value.usage };
+        const lastUsed = Number.isInteger(value.lastUsed) && value.lastUsed >= 0 && value.lastUsed < value.keys.length ? value.lastUsed : null;
+        return { keys: value.keys, next, lastUsed, history, checks, usage: value.usage };
       }
     }
   } catch {}
@@ -204,7 +230,15 @@ async function requestWithNextKey(endpoint, params, signal) {
     url.search = new URLSearchParams({endpoint, ...params});
     const response = await fetch(url, {signal});
     const data = await response.json().catch(() => ({}));
-    if (response.ok && Array.isArray(data.items)) return data;
+    if (response.ok && Array.isArray(data.items)) {
+      const lastUsed = parseServerKey(response.headers.get("X-Khai-YouTube-Key"));
+      if (lastUsed && (lastUsed.number !== serverKeys.lastUsed?.number || lastUsed.masked !== serverKeys.lastUsed?.masked)) {
+        serverKeys.configured = true;
+        serverKeys.lastUsed = lastUsed;
+        window.dispatchEvent(new Event("khaiyoutube:key-state"));
+      }
+      return data;
+    }
     const code = data.code || "network";
     throw Object.assign(new Error(backendMessages[code] || "Máy chủ API chưa phản hồi hợp lệ."), {code});
   }
@@ -223,7 +257,8 @@ async function requestWithNextKey(endpoint, params, signal) {
         const keyIndex = current.keys.indexOf(key);
         if (keyIndex < 0 || (delay && current.next !== keyIndex)) return;
         const next = code === "ok" ? keyIndex : (keyIndex + 1) % current.keys.length;
-        if (next !== current.next) storeState({ ...current, next });
+        const lastUsed = code === "ok" ? keyIndex : current.lastUsed;
+        if (next !== current.next || lastUsed !== current.lastUsed) storeState({ ...current, next, lastUsed });
       }, signal);
     }
     if (code === "ok") {

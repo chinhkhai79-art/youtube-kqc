@@ -117,9 +117,13 @@
                 <button type="button" class="mini-player-title" id="mini-player-expand" aria-label="Mở trình phát đầy đủ">
                   <span data-icon="fullscreen"></span><span id="mini-player-title"></span>
                 </button>
-                <button type="button" class="icon-button" id="mini-player-close" aria-label="Đóng trình phát" title="Đóng trình phát"><span data-icon="close"></span></button>
+                <div class="mini-player-actions">
+                  <button type="button" class="icon-button" id="mini-player-next" aria-label="Video kế tiếp" title="Video kế tiếp"><span data-icon="next"></span></button>
+                  <button type="button" class="icon-button" id="mini-player-close" aria-label="Đóng trình phát" title="Đóng trình phát"><span data-icon="close"></span></button>
+                </div>
               </div>
               <div class="player-frame" id="player-frame"></div>
+              <p id="mini-player-status" class="mini-player-status" role="status" hidden></p>
               <div class="player-dock">
                 <div class="player-controls" role="group" aria-label="Điều khiển phát video">
                   <div class="player-transport">
@@ -296,13 +300,21 @@
               <div class="api-source-options">
                 <label class="api-source-option">
                   <span class="api-source-icon" data-icon="server"></span>
-                  <span class="api-source-copy"><strong id="api-server-label">Máy chủ Vercel</strong><small id="api-server-help">Dùng key trên máy chủ</small></span>
-                  <input type="radio" name="youtube-api-mode" value="server" aria-labelledby="api-server-label" aria-describedby="api-server-help" checked>
+                  <span class="api-source-copy">
+                    <strong id="api-server-label">Máy chủ Vercel</strong>
+                    <small id="api-server-help">Dùng key trên máy chủ</small>
+                    <small class="api-source-key" id="api-server-key">Đang tải thông tin key…</small>
+                  </span>
+                  <input type="radio" name="youtube-api-mode" value="server" aria-labelledby="api-server-label" aria-describedby="api-server-help api-server-key" checked>
                 </label>
                 <label class="api-source-option">
                   <span class="api-source-icon" data-icon="key"></span>
-                  <span class="api-source-copy"><strong id="api-personal-label">Key cá nhân</strong><small id="api-personal-help">Dùng key trên thiết bị</small></span>
-                  <input type="radio" name="youtube-api-mode" value="personal" aria-labelledby="api-personal-label" aria-describedby="api-personal-help">
+                  <span class="api-source-copy">
+                    <strong id="api-personal-label">Key cá nhân</strong>
+                    <small id="api-personal-help">Dùng key trên thiết bị</small>
+                    <small class="api-source-key" id="api-personal-key">Chưa lưu key</small>
+                  </span>
+                  <input type="radio" name="youtube-api-mode" value="personal" aria-labelledby="api-personal-label" aria-describedby="api-personal-help api-personal-key">
                 </label>
               </div>
             </fieldset>
@@ -324,6 +336,7 @@
                 <button type="button" class="button subtle" id="youtube-import">Nạp từ tệp</button>
                 <input type="file" id="youtube-key-file" accept="text/plain,.txt" hidden>
                 <button type="button" class="button subtle" id="youtube-clear-keys">Xóa cấu hình</button>
+                <button type="button" class="button primary" id="youtube-check-keys" aria-controls="api-panel-check">Kiểm tra key</button>
               </div>
             </form>
           </section>
@@ -374,13 +387,12 @@
           </section>
           <section id="api-panel-check" class="api-subpanel" role="tabpanel" aria-labelledby="api-tab-check" hidden>
             <div class="api-section-head">
-              <h3>Kết quả kiểm tra key</h3>
+              <h3 id="youtube-check-heading" tabindex="-1">Kết quả kiểm tra key</h3>
               <span id="youtube-next-key" class="key-badge" hidden></span>
             </div>
             <p id="youtube-health-empty" class="dialog-note">Chưa có API key để kiểm tra.</p>
             <p id="youtube-health-note" class="dialog-note" hidden>Mỗi lần kiểm tra gửi tối đa hai yêu cầu cho Google trên mỗi key.</p>
-            <div class="dialog-actions">
-              <button type="button" class="button primary" id="youtube-check-keys">Kiểm tra key YouTube</button>
+            <div class="dialog-actions" id="youtube-check-actions" hidden>
               <button type="button" class="button subtle" id="youtube-stop-check" hidden>Dừng kiểm tra</button>
             </div>
             <p id="youtube-check-progress" class="form-status" role="status" hidden></p>
