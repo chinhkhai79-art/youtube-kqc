@@ -1,8 +1,4 @@
 let iframeApi;
-const playbackQualities = {
-  tiny: "144p", small: "240p", medium: "360p", large: "480p",
-  hd720: "720p", hd1080: "1080p", hd1440: "1440p", hd2160: "2160p", highres: "Độ phân giải cao"
-};
 
 function loadIframeApi() {
   if (window.YT?.Player) return Promise.resolve(window.YT);
@@ -38,8 +34,7 @@ export function setupPlayback(onError, onEnded) {
   const speed = byId("player-speed");
   const settingsToggle = byId("player-settings-toggle");
   const settings = byId("player-settings");
-  const quality = byId("player-quality");
-  const qualityNote = byId("player-quality-note");
+  const settingsAutoplay = settings.querySelector("[data-autoplay-next]");
   const rateFormat = new Intl.NumberFormat("vi-VN");
   let controller = null;
   let source = null;
@@ -65,12 +60,6 @@ export function setupPlayback(onError, onEnded) {
 
   function updateSettings() {
     if (settings.hidden || !source) return;
-    const media = source.media;
-    const file = media instanceof HTMLVideoElement;
-    quality.textContent = file ? (media.videoHeight ? `${media.videoHeight}p` : "Đang tải") :
-      (playbackQualities[source.quality] || "Theo trình phát YouTube");
-    qualityNote.textContent = file ? "Độ phân giải của tệp." : "Đổi chất lượng bằng bánh răng trong khung YouTube.";
-    qualityNote.hidden = false;
     const rates = controller?.rates() || [1];
     const signature = rates.join(",");
     if (availableRates !== signature) {
@@ -82,7 +71,11 @@ export function setupPlayback(onError, onEnded) {
   function setSettings(open) {
     settings.hidden = !open;
     settingsToggle.setAttribute("aria-expanded", String(open));
-    if (open) update();
+    if (open) {
+      update();
+      (speed.disabled ? settingsAutoplay : speed).focus({ preventScroll: true });
+      settings.scrollIntoView({ block: "nearest" });
+    }
   }
 
   function update() {
@@ -147,6 +140,32 @@ export function setupPlayback(onError, onEnded) {
     onEnded();
   }
 
+  function syncYouTubeState(active, yt, player, state = player.getPlayerState()) {
+    if (source !== active) return;
+    if (active.loadingVideo) {
+      if (state !== yt.PlayerState.PLAYING && state !== yt.PlayerState.CUED) return;
+      const url = player.getVideoUrl();
+      if (!url || new URL(url).searchParams.get("v") !== active.loadingVideo) return;
+      active.loadingVideo = "";
+    }
+    if (state === yt.PlayerState.PLAYING) {
+      active.started = true;
+      active.ended = false;
+      if (active.blocked) {
+        active.blocked = false;
+        onError("");
+      }
+    } else if (state === yt.PlayerState.ENDED && player.getPlayerState() === yt.PlayerState.ENDED) {
+      const duration = player.getDuration();
+      if (duration > 1 && player.getCurrentTime() >= duration - 1) active.started = true;
+      finish(active);
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) source?.sync?.();
+  });
+
   function fullscreenLabel() {
     const active = document.fullscreenElement === shell || shell.classList.contains("player-expanded");
     toggleIcon(fs, active, active ? "Thoát toàn màn hình" : "Toàn màn hình");
@@ -204,6 +223,9 @@ export function setupPlayback(onError, onEnded) {
     update();
   });
   settingsToggle.addEventListener("click", () => setSettings(settings.hidden));
+  document.addEventListener("pointerdown", event => {
+    if (!settings.hidden && !settings.contains(event.target) && !settingsToggle.contains(event.target)) setSettings(false);
+  });
   speed.addEventListener("change", () => controller?.setRate(Number(speed.value)));
   fs.addEventListener("click", fullscreen);
   document.addEventListener("fullscreenchange", fullscreenLabel);
@@ -222,8 +244,22 @@ export function setupPlayback(onError, onEnded) {
   update();
 
   return {
+    canLoadYouTube() {
+      return Boolean(controller && source?.iframePlayer?.loadVideoById && source.iframePlayer.cueVideoById);
+    },
+    loadYouTube(videoId, startSeconds, autoplay) {
+      const active = source;
+      const player = active.iframePlayer;
+      active.started = false;
+      active.ended = false;
+      active.blocked = false;
+      active.loadingVideo = videoId;
+      if (autoplay) player.loadVideoById({ videoId, startSeconds });
+      else player.cueVideoById({ videoId, startSeconds });
+      update();
+    },
     async attach(media, automatic = false) {
-      const active = { media, iframePlayer: null, quality: null, started: false, ended: false };
+      const active = { media, iframePlayer: null, started: false, ended: false };
       source = active;
       update();
       if (media instanceof HTMLVideoElement) {
@@ -264,25 +300,20 @@ export function setupPlayback(onError, onEnded) {
                   volume: () => target.getVolume(), setVolume: value => target.setVolume(value),
                   muted: () => target.isMuted(), setMuted: value => value ? target.mute() : target.unMute()
                 };
+                active.sync = () => syncYouTubeState(active, yt, target);
+                active.sync();
                 update();
               },
-              onStateChange: ({ data } = {}) => {
+              onStateChange: ({ data, target = active.iframePlayer } = {}) => {
                 if (source !== active) return;
-                if (data === yt.PlayerState.PLAYING) {
-                  active.started = true;
-                  active.ended = false;
-                }
+                if (target) syncYouTubeState(active, yt, target, data);
                 update();
-                if (data === yt.PlayerState.ENDED) finish(active);
               },
               onPlaybackRateChange: update,
-              onPlaybackQualityChange: ({ data }) => {
-                if (source !== active) return;
-                active.quality = data;
-                updateSettings();
-              },
               onAutoplayBlocked: () => {
-                if (source === active) onError("Bấm Phát để tiếp tục.");
+                if (source !== active) return;
+                active.blocked = true;
+                onError("Nhấn Phát trong khung YouTube để tiếp tục.");
               },
               onError: ({ data }) => {
                 if (source !== active) return;
@@ -293,13 +324,19 @@ export function setupPlayback(onError, onEnded) {
         } catch {}
       }
       if (source !== active) return;
-      timer = setInterval(update, 500);
+      timer = setInterval(() => {
+        active.sync?.();
+        update();
+      }, 500);
       update();
     },
     detach() {
       clearInterval(timer);
       collapse();
-      if (source?.media instanceof HTMLVideoElement) source.media.pause();
+      if (source?.media instanceof HTMLVideoElement) {
+        if (document.pictureInPictureElement === source.media) document.exitPictureInPicture().catch(() => {});
+        source.media.pause();
+      }
       source?.iframePlayer?.destroy();
       source = null;
       controller = null;

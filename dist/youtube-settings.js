@@ -19,21 +19,24 @@ function statusTag(label, check) {
   return element("span", `${label} · ${status.label}`, `key-badge tone-${status.tone}`);
 }
 
-export function setupYoutubeSettings(onChange) {
+export function setupYoutubeSettings(onChange, onTabChange = () => {}) {
   const input = byId("youtube-keys");
   const importButton = byId("youtube-import");
   const keyFile = byId("youtube-key-file");
-  const health = byId("youtube-health");
   const settings = byId("settings-view");
   const selection = new Set();
   let check = null;
   let pasteFrame = 0;
   let showKeys = false;
   let confirmClear = false;
-  health.open = false;
   const mode = byId("youtube-api-mode");
-  mode.value = getApiMode();
-  mode.addEventListener("change", () => { setApiMode(mode.value); onChange(); refresh(); });
+  mode.querySelector(`input[value="${getApiMode()}"]`).checked = true;
+  mode.addEventListener("change", event => {
+    if (!event.target.checked) return;
+    setApiMode(event.target.value);
+    onChange();
+    refresh();
+  });
 
   function notice(message) {
     const status = byId("youtube-key-status");
@@ -47,11 +50,13 @@ export function setupYoutubeSettings(onChange) {
     status.hidden = !message;
   }
 
-  function panel(name) {
-    for (const tab of settings.querySelectorAll("[data-key-panel]")) {
-      const active = tab.dataset.keyPanel === name;
-      tab.setAttribute("aria-pressed", String(active));
-      byId(`api-panel-${tab.dataset.keyPanel}`).hidden = !active;
+  const tabs = [...settings.querySelectorAll(".api-tabs [role=tab]")];
+  function showPanel(selected) {
+    for (const tab of tabs) {
+      const active = tab === selected;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      byId(tab.getAttribute("aria-controls")).hidden = !active;
     }
   }
 
@@ -162,12 +167,16 @@ export function setupYoutubeSettings(onChange) {
   }
 
   async function runCheck() {
-    if (check || !await saveInput() || check) return;
+    if (check) return;
+    if (!await saveInput()) {
+      progress(byId("youtube-key-status").textContent);
+      return;
+    }
+    if (check) return;
     const keys = getKeyConfiguration().keys;
     const controller = new AbortController();
     check = controller;
     refresh();
-    health.open = true;
     let done = 0;
     try {
       for (const key of keys) {
@@ -195,7 +204,24 @@ export function setupYoutubeSettings(onChange) {
   input.addEventListener("input", event => {
     if (event.inputType === "insertFromPaste") schedulePasteSave();
   });
-  settings.querySelectorAll("[data-key-panel]").forEach(tab => tab.addEventListener("click", () => panel(tab.dataset.keyPanel)));
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => {
+      showPanel(tab);
+      onTabChange(tab.id);
+    });
+    tab.addEventListener("keydown", event => {
+      let next;
+      if (event.key === "Home") next = tabs[0];
+      else if (event.key === "End") next = tabs.at(-1);
+      else if (event.key === "ArrowLeft") next = tabs[(index + tabs.length - 1) % tabs.length];
+      else if (event.key === "ArrowRight") next = tabs[(index + 1) % tabs.length];
+      if (!next) return;
+      event.preventDefault();
+      showPanel(next);
+      onTabChange(next.id);
+      next.focus();
+    });
+  });
   byId("youtube-api-form").addEventListener("submit", event => { event.preventDefault(); saveInput(); });
   importButton.addEventListener("click", () => keyFile.click());
   keyFile.addEventListener("change", async () => {
@@ -231,7 +257,7 @@ export function setupYoutubeSettings(onChange) {
   for (const [id, all] of [["youtube-apply-selected", false], ["youtube-use-all", true]]) {
     byId(id).addEventListener("click", async () => {
       const keys = getKeyConfiguration().history.filter(key => all || selection.has(key));
-      if (await saveInput(keys.join("\n"))) panel("config");
+      if (await saveInput(keys.join("\n"))) input.focus();
     });
   }
   byId("youtube-clear-history").addEventListener("click", () => { confirmClear = true; refresh(); });
@@ -242,7 +268,8 @@ export function setupYoutubeSettings(onChange) {
     await forgetKeyHistory(getKeyConfiguration().history);
   });
   window.addEventListener("khaiyoutube:key-state", () => { if (!settings.hidden) refresh(); });
-  return () => {
+  return selected => {
+    if (selected) showPanel(tabs.find(tab => tab.id === selected) || tabs[0]);
     const { keys } = getKeyConfiguration();
     input.value = keys.join("\n");
     if (!check) notice(keys.length ? `Đã lưu ${keys.length} key trên thiết bị này.` : "");

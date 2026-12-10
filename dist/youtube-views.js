@@ -1,4 +1,5 @@
-import { getChannelUploads, getYouTubeChannel, getYouTubeComments, getYouTubeLiveChat, getYouTubeReplies, getYouTubeVideoDetails, hasYoutubeAccess } from "./youtube.js";
+import { publicSiteUrl } from "./config.js";
+import { getChannelUploads, getYouTubeChannel, getYouTubeComments, getYouTubeLiveChat, getYouTubeReplies, getYouTubeVideoDetails, hasYoutubeAccess, searchChannelVideos, withVideoStats } from "./youtube.js";
 
 const byId = id => document.getElementById(id);
 const number = new Intl.NumberFormat("vi-VN");
@@ -299,13 +300,20 @@ export function setupWatchData(updateVideo, updateChannel, openChannel) {
   };
 }
 
-export function setupChannelPage(makeCard, goBack, isFollowed, toggleFollow) {
+export function setupChannelPage(makeCard, goBack, isFollowed, toggleFollow, onSelectionChange = () => {}) {
   let active;
   const cards = byId("channel-cards");
   const more = byId("channel-more");
   const about = byId("channel-about");
   const follow = byId("channel-follow");
   const actions = byId("channel-actions");
+  const browser = byId("channel-browser");
+  const tabs = [...browser.querySelectorAll("[data-channel-tab]")];
+  const orders = [...browser.querySelectorAll("[data-channel-order]")];
+  const events = [...browser.querySelectorAll("[data-channel-event]")];
+  const search = byId("channel-search");
+  const searchInput = byId("channel-search-input");
+  const batchSize = 24;
 
   function renderFollow(followed) {
     follow.textContent = followed ? "Đang theo dõi" : "Theo dõi";
@@ -318,22 +326,125 @@ export function setupChannelPage(makeCard, goBack, isFollowed, toggleFollow) {
     catch { return code; }
   }
 
+  async function oldestUploads(channel, offset, signal) {
+    if (!channel.oldest) {
+      let token = "";
+      const pages = new Set();
+      const uploads = new Map();
+      do {
+        pages.add(token);
+        const page = await getChannelUploads(channel.data, token, signal, 50);
+        if (signal.aborted) throw signal.reason;
+        page.items.forEach(video => uploads.set(video.id, video));
+        token = page.next;
+        if (token) status("channel-status", `Đang sắp xếp video theo ngày đăng · ${number.format(uploads.size)} video đã tải…`);
+      } while (token && !pages.has(token));
+      const published = video => Date.parse(video.publishedAt) || Infinity;
+      channel.oldest = [...uploads.values()].sort((a, b) => published(a) - published(b));
+    }
+    const start = Number(offset) || 0;
+    return {
+      items: await withVideoStats(channel.oldest.slice(start, start + batchSize), signal),
+      next: start + batchSize < channel.oldest.length ? String(start + batchSize) : ""
+    };
+  }
+
+  async function loadPage(channel, token, signal) {
+    const id = channel.data.id;
+    if (channel.tab === "search") return searchChannelVideos(id, channel.query, token, signal);
+    if (channel.tab === "live") return searchChannelVideos(id, "", token, signal, { order: "date", eventType: channel.event });
+    if (channel.order === "popular") return searchChannelVideos(id, "", token, signal, { order: "viewCount" });
+    if (channel.order === "oldest") return oldestUploads(channel, token, signal);
+    const result = await getChannelUploads(channel.data, token, signal, batchSize);
+    return { ...result, items: await withVideoStats(result.items, signal) };
+  }
+
   async function load(channel, append = false) {
+    channel.request?.abort();
+    const request = new AbortController();
+    channel.request = request;
+    const current = () => active === channel && channel.request === request;
     more.disabled = true;
+    more.textContent = "Đang tải…";
     status("channel-status", "Đang tải video của kênh…");
     try {
-      const result = await getChannelUploads(channel.data, append ? channel.next : "", channel.signal);
-      if (active !== channel) return;
-      cards.append(...result.items.map(makeCard));
+      const result = await loadPage(channel, append ? channel.next : "", request.signal);
+      if (!current()) return;
+      for (const video of result.items) {
+        if (channel.seen.has(video.id)) continue;
+        channel.seen.add(video.id);
+        cards.append(makeCard(video));
+      }
       channel.next = result.next;
+      channel.retry = null;
       more.hidden = !result.next;
-      status("channel-status", cards.childElementCount ? "" : "Kênh chưa có video công khai.");
+      const empty = channel.tab === "search" ? `Không tìm thấy video khớp “${channel.query}” trong kênh.` :
+        channel.tab === "live" ? channel.event === "live" ? "Kênh hiện chưa phát trực tiếp." : "Chưa tìm thấy buổi phát đã kết thúc." :
+        "Kênh chưa có video công khai.";
+      status("channel-status", cards.childElementCount ? "" : empty);
     } catch (error) {
-      if (active === channel) status("channel-status", error.message);
+      if (!current()) return;
+      channel.retry = { append };
+      more.hidden = false;
+      status("channel-status", error.message);
     } finally {
-      if (active === channel) more.disabled = false;
+      if (current()) {
+        channel.request = null;
+        more.disabled = false;
+        more.textContent = channel.retry ? "Thử lại" : "Tải thêm video";
+      }
     }
   }
+
+  function select(channel) {
+    channel.request?.abort();
+    channel.request = null;
+    channel.next = "";
+    channel.retry = null;
+    channel.seen = new Set();
+    cards.replaceChildren();
+    more.hidden = true;
+    tabs.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.channelTab === channel.tab)));
+    orders.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.channelOrder === channel.order)));
+    events.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.channelEvent === channel.event)));
+    byId("channel-sort").hidden = channel.tab !== "videos";
+    byId("channel-live-filters").hidden = channel.tab !== "live";
+    search.hidden = channel.tab !== "search";
+    if (channel.tab === "search" && !channel.query) status("channel-status");
+    else load(channel);
+  }
+
+  function changeSelection() {
+    const { tab, order, event, query } = active;
+    select(active);
+    onSelectionChange({ tab, order, event, query });
+  }
+
+  tabs.forEach(button => button.addEventListener("click", () => {
+    if (!active?.data) return;
+    const tab = button.dataset.channelTab;
+    if (tab !== active.tab) {
+      active.tab = tab;
+      changeSelection();
+    }
+    if (tab === "search") searchInput.focus();
+  }));
+  orders.forEach(button => button.addEventListener("click", () => {
+    if (!active?.data || active.order === button.dataset.channelOrder) return;
+    active.order = button.dataset.channelOrder;
+    changeSelection();
+  }));
+  events.forEach(button => button.addEventListener("click", () => {
+    if (!active?.data || active.event === button.dataset.channelEvent) return;
+    active.event = button.dataset.channelEvent;
+    changeSelection();
+  }));
+  search.addEventListener("submit", event => {
+    event.preventDefault();
+    if (!active?.data || active.tab !== "search") return;
+    active.query = searchInput.value.trim();
+    changeSelection();
+  });
 
   byId("channel-about-tab").addEventListener("click", () => {
     if (!active?.data) return;
@@ -345,7 +456,7 @@ export function setupChannelPage(makeCard, goBack, isFollowed, toggleFollow) {
   });
   byId("channel-share").addEventListener("click", async () => {
     if (!active?.data) return;
-    const portable = new URL(window.KhaiIdentity ? "https://kqc-youtube.vercel.app/" : location.href);
+    const portable = new URL(window.KhaiIdentity ? publicSiteUrl : location.href);
     portable.search = "";
     portable.hash = "";
     portable.searchParams.set("channel", active.data.id);
@@ -357,20 +468,29 @@ export function setupChannelPage(makeCard, goBack, isFollowed, toggleFollow) {
     }
   });
   byId("channel-back").addEventListener("click", goBack);
-  more.addEventListener("click", () => { if (active?.data && active.next) load(active, true); });
+  more.addEventListener("click", () => {
+    if (active?.data && !active.request && (active.retry || active.next)) load(active, active.retry?.append ?? true);
+  });
 
   function close() {
     active?.controller.abort();
+    active?.request?.abort();
     active = null;
     if (about.open) about.close();
   }
 
   return {
     close,
-    async open(channelId, fallback) {
+    async open(channelId, fallback, selection = {}) {
       close();
       const controller = new AbortController();
-      const channel = { controller, signal: controller.signal, next: "" };
+      const channel = {
+        controller, signal: controller.signal,
+        tab: ["live", "search"].includes(selection.tab) ? selection.tab : "videos",
+        order: ["popular", "oldest"].includes(selection.order) ? selection.order : "latest",
+        event: selection.event === "completed" ? "completed" : "live",
+        query: selection.query || ""
+      };
       active = channel;
       const title = byId("channel-title");
       title.textContent = fallback || "Kênh YouTube";
@@ -380,6 +500,8 @@ export function setupChannelPage(makeCard, goBack, isFollowed, toggleFollow) {
       preview.textContent = "";
       preview.hidden = true;
       actions.hidden = true;
+      browser.hidden = true;
+      searchInput.value = channel.query;
       byId("channel-description").textContent = "";
       byId("channel-facts").replaceChildren();
       byId("channel-source").textContent = "";
@@ -411,11 +533,16 @@ export function setupChannelPage(makeCard, goBack, isFollowed, toggleFollow) {
         preview.hidden = !preview.textContent;
         renderFollow(isFollowed(data.id));
         actions.hidden = false;
-        if (typeof data.banner === "string" && data.banner.startsWith("https://")) {
+        if (data.bannerHigh) {
           const image = node("img");
-          image.src = data.banner;
           image.alt = "";
-          image.addEventListener("error", () => { if (active === channel) banner.hidden = true; }, { once: true });
+          image.decoding = "async";
+          image.addEventListener("error", () => {
+            if (active !== channel) return;
+            if (image.getAttribute("src") !== data.banner) image.src = data.banner;
+            else banner.hidden = true;
+          });
+          image.src = data.bannerHigh;
           banner.append(image);
           banner.hidden = false;
         }
@@ -435,7 +562,8 @@ export function setupChannelPage(makeCard, goBack, isFollowed, toggleFollow) {
           facts.append(row);
         }
         facts.hidden = !facts.childElementCount;
-        await load(channel);
+        browser.hidden = false;
+        select(channel);
       } catch (error) {
         if (active === channel) status("channel-status", error.message);
       }
